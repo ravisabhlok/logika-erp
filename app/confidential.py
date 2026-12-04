@@ -108,11 +108,16 @@ def _conf_production():
 
 def _conf_payment_line():
     """A bank payment is confidential when its payee / vendor is, or when the bill / PO it pays is."""
+    # Every branch is explicitly NULL-safe: payee_id / vendor_id / source_id are often NULL, and `NULL IN (...)` is
+    # NULL, which makes `NOT (clause)` NULL too — silently hiding ordinary (non-confidential) payments from staff.
     return or_(
-        PaymentLine.payee_id.in_(select(Payee.id).where(Payee.is_confidential == True)),  # noqa: E712
-        PaymentLine.vendor_id.in_(select(Vendor.id).where(Vendor.is_confidential == True)),  # noqa: E712
-        and_(PaymentLine.source_type == "BILL", PaymentLine.source_id.in_(select(Bill.id).where(_conf_bill()))),
-        and_(PaymentLine.source_type == "PO_ADVANCE",
+        and_(PaymentLine.payee_id.isnot(None),
+             PaymentLine.payee_id.in_(select(Payee.id).where(Payee.is_confidential == True))),  # noqa: E712
+        and_(PaymentLine.vendor_id.isnot(None),
+             PaymentLine.vendor_id.in_(select(Vendor.id).where(Vendor.is_confidential == True))),  # noqa: E712
+        and_(PaymentLine.source_type == "BILL", PaymentLine.source_id.isnot(None),
+             PaymentLine.source_id.in_(select(Bill.id).where(_conf_bill()))),
+        and_(PaymentLine.source_type == "PO_ADVANCE", PaymentLine.source_id.isnot(None),
              PaymentLine.source_id.in_(select(PurchaseOrder.id).where(_conf_purchase_order()))),
     )
 
