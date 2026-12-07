@@ -7,6 +7,9 @@
     {% if order.status in ('draft', 'confirmed', 'cancelled') and perms.edit %}
     <a href="/sales/{{ order.id }}/edit" class="btn btn-outline-secondary btn-sm">Edit</a>
     {% endif %}
+    {% if perms.add %}
+    <a href="/sales/new?clone_from={{ order.id }}" class="btn btn-outline-secondary btn-sm">Clone</a>
+    {% endif %}
     {% if order.status != 'cancelled' %}
     <a href="/purchase/requirements?highlight={{ order.order_no }}" class="btn btn-outline-primary btn-sm">What to Order</a>
     {% endif %}

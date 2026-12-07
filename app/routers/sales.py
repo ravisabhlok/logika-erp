@@ -2,7 +2,7 @@ import io
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Request, Depends, Form
+from fastapi import APIRouter, Request, Depends, Form, Query
 from fastapi.responses import RedirectResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
@@ -136,14 +136,44 @@ def list_sales(request: Request, db: Session = Depends(get_db), user: User = Dep
 
 
 @router.get("/new")
-def new_sales_form(request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("sales", "add"))):
+def new_sales_form(request: Request, clone_from: int | None = Query(default=None), db: Session = Depends(get_db), user: User = Depends(require_module_permission("sales", "add"))):
     customers = visible(db.query(Customer), Customer, user, db).order_by(Customer.name).all()
-    items = visible(db.query(Item), Item, user, db).filter(Item.is_active == True).order_by(Item.name).all()  # noqa: E712
+    items_q = visible(db.query(Item), Item, user, db)
+    submitted = {}
+    clone_source = None
+    if clone_from:
+        clone_source = (
+            visible_docs(db.query(SalesOrder), SalesOrder, user, db)
+            .options(joinedload(SalesOrder.items))
+            .filter(SalesOrder.id == clone_from)
+            .first()
+        )
+    if clone_source:
+        # Copy the commercial content only: no order no (auto-generated), no
+        # customer PO ref/dates, no payment schedule, status starts at draft.
+        submitted = {
+            "customer_id": clone_source.customer_id,
+            "notes": clone_source.notes or "",
+            "freight_amount": float(clone_source.freight_amount or 0) or "",
+            "round_off_amount": float(clone_source.round_off_amount or 0) or "",
+            "billing_address": clone_source.billing_address or "",
+            "shipping_address": clone_source.shipping_address or "",
+            "ship_to_customer_id": clone_source.ship_to_customer_id,
+            "lines": [
+                {"item_id": l.item_id, "quantity": float(l.quantity), "unit_price": float(l.unit_price)}
+                for l in clone_source.items
+            ],
+        }
+        ids = [l.item_id for l in clone_source.items]
+        items_q = items_q.filter(or_(Item.is_active == True, Item.id.in_(ids)))  # noqa: E712
+    else:
+        items_q = items_q.filter(Item.is_active == True)  # noqa: E712
+    items = items_q.order_by(Item.name).all()
     return templates.TemplateResponse(
         "sales/form.html",
         {
             "request": request, "user": user, "customers": customers, "items": items,
-            "errors": {}, "submitted": {}, "order": None,
+            "errors": {}, "submitted": submitted, "order": None, "clone_source": clone_source,
         },
     )
 

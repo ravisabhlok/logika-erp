@@ -2,6 +2,9 @@
 {% block title %}{{ "Edit" if order else "New" }} Sales Order{% endblock %}
 {% block content %}
 <h4 class="mb-3">{{ "Edit " ~ order.order_no if order else "New Sales Order" }}</h4>
+{% if clone_source %}
+<div class="alert alert-info py-2 small">Cloning from <strong>{{ clone_source.order_no }}</strong> — order no, customer PO and payment schedule are not copied. Review, then Create.</div>
+{% endif %}
 <div class="card p-4">
   {% if errors.order_no %}
   <div class="alert alert-danger py-2">{{ errors.order_no }}</div>
