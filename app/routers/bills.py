@@ -246,6 +246,29 @@ def new_bill_form(
     )
 
 
+@router.get("/new/from-po")
+def pick_po_for_bill(
+    request: Request,
+    db: Session = Depends(get_db), user: User = Depends(require_module_permission("bills", "add")),
+):
+    """Bills list → "New Bill (against PO)": pick a received / partially
+    received PO, then land on the same /bills/new?po_id= form the PO's own
+    "Record Bill" button uses. POs with nothing left to bill go last."""
+    orders = (
+        visible_docs(db.query(PurchaseOrder), PurchaseOrder, user, db)
+        .options(joinedload(PurchaseOrder.vendor), joinedload(PurchaseOrder.items), joinedload(PurchaseOrder.bills).joinedload(Bill.items))
+        .filter(PurchaseOrder.status.in_(BILLABLE_PO_STATUSES))
+        .order_by(PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc())
+        .all()
+    )
+    rows = []
+    for o in orders:
+        unbilled = unbilled_qty_by_po_line(db, o)
+        rows.append({"order": o, "unbilled_qty": sum(unbilled.values()), "bill_count": sum(1 for b in o.bills if b.status != "cancelled")})
+    rows.sort(key=lambda r: r["unbilled_qty"] <= 0)  # stable: keeps date order within each group
+    return templates.TemplateResponse("bills/pick_po.html", {"request": request, "user": user, "rows": rows})
+
+
 @router.post("/new")
 async def create_bill(
     request: Request,

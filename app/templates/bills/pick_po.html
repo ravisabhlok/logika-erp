@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}New Bill against PO{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">New Bill — select Purchase Order</h4>
+  <a href="/bills" class="btn btn-outline-secondary btn-sm">Back to Bills</a>
+</div>
+<p class="text-muted">Only received or partially received orders can be billed. Stock was already added when the order was received, so this bill doesn't change stock.</p>
+<div class="card p-3">
+  <input type="text" id="poSearch" class="form-control form-control-sm mb-3" placeholder="Search PO no or vendor...">
+  <table class="table table-hover align-middle mb-0" id="poTable">
+    <thead><tr><th>PO No</th><th>Vendor</th><th>Order Date</th><th>Status</th><th class="text-end">Bills</th><th class="text-end">Qty not yet billed</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set o = r.order %}
+      <tr class="{{ 'text-muted' if r.unbilled_qty <= 0 else '' }}">
+        <td>{{ o.order_no }}</td>
+        <td>{{ o.vendor.name }}</td>
+        <td>{{ o.order_date.strftime('%d-%b-%Y') if o.order_date else '' }}</td>
+        <td><span class="badge bg-{{ 'success' if o.status == 'received' else 'warning text-dark' }}">{{ o.status.replace('_', ' ') }}</span></td>
+        <td class="text-end">{{ r.bill_count }}</td>
+        <td class="text-end">{{ r.unbilled_qty|qty }}{% if r.unbilled_qty <= 0 %} <span class="small">(fully billed)</span>{% endif %}</td>
+        <td class="text-end"><a href="/bills/new?po_id={{ o.id }}" class="btn btn-sm {{ 'btn-dark' if r.unbilled_qty > 0 else 'btn-outline-secondary' }}">Record Bill</a></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="text-muted text-center">No received purchase orders to bill.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.getElementById('poSearch').addEventListener('input', function () {
+  const q = this.value.toLowerCase();
+  document.querySelectorAll('#poTable tbody tr').forEach(tr => {
+    tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+});
+</script>
+{% endblock %}

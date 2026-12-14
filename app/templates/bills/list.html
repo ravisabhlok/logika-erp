@@ -4,7 +4,10 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
   <h4 class="mb-0">Bills</h4>
   {% if perms.add %}
-  <a href="/bills/new" class="btn btn-dark btn-sm">+ New Bill (no PO)</a>
+  <div>
+    <a href="/bills/new/from-po" class="btn btn-dark btn-sm">+ New Bill (against PO)</a>
+    <a href="/bills/new" class="btn btn-outline-dark btn-sm">+ New Bill (no PO)</a>
+  </div>
   {% endif %}
 </div>
 <div class="card p-3">
