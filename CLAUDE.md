@@ -24,6 +24,7 @@ independently. See "Database migrations" below.
 - Run the app: `python run.py` (serves on `0.0.0.0:8000` by default, configurable via `.env`)
 - First-time DB setup (new machine, database doesn't exist yet): `python scripts\init_db.py` — creates the database if missing, brings the schema up to date via Alembic, seeds the company record and a default `admin`/`admin123` login. Safe to re-run.
 - Apply schema changes to an existing database (e.g. after pulling code with new migrations, or on a second machine): `alembic upgrade head`.
+- Forgotten password (e.g. the only admin is locked out): on the server PC, `python scripts\reset_password.py <username>` (no username = list users first). Prompts for the new password twice (hidden, min 6 chars), re-activates the user if inactive, and writes a `password_reset` audit log entry. Needs direct access to that machine's `.env`/database — there is deliberately no in-app or over-the-network reset. Passwords are bcrypt hashes, so nobody (admin included) can ever *view* a current password; resetting is the only recovery.
 - Full reset (drops and recreates every table, destroys all data): `python scripts\reset_db.py` — asks for a typed `yes` confirmation. Only use this deliberately, e.g. when you'd rather lose local test data than write a tricky migration.
 
 ## Database migrations
@@ -112,7 +113,7 @@ Before Alembic was added, schema changes were handled by disposable `scripts/one
 
 ## One-time scripts
 
-Schema changes go through Alembic now (see "Database migrations" above), not disposable scripts. `scripts/` should stay limited to `init_db.py` and `reset_db.py`, plus, occasionally, a genuine one-time *data* fix (not a schema change) named `one_<description>.py` — e.g. backfilling a value into existing rows. Those still get deleted once run; migration files under `migrations/versions/` never do.
+Schema changes go through Alembic now (see "Database migrations" above), not disposable scripts. `scripts/` should stay limited to `init_db.py`, `reset_db.py`, `reset_password.py` and `backup_db.py`, plus, occasionally, a genuine one-time *data* fix (not a schema change) named `one_<description>.py` — e.g. backfilling a value into existing rows. Those still get deleted once run; migration files under `migrations/versions/` never do.
 
 ## Known scope
 
