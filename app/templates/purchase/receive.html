@@ -22,7 +22,7 @@
         {% set pending = line.pending_quantity %}
         <tr class="{{ 'text-muted' if pending <= 0 else '' }}">
           <td>
-            {{ line.item.name }}
+            <a href="/items/{{ line.item.id }}" target="_blank">{{ line.item.name }}</a>
             {% if line.item.has_serial %}<span class="badge bg-info text-dark">serialized</span>{% endif %}
           </td>
           <td class="text-end">{{ line.quantity|qty }}</td>

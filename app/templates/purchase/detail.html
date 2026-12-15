@@ -164,7 +164,7 @@
     <tbody>
     {% for line in order.items %}
       <tr>
-        <td>{{ line.item.name }}</td>
+        <td><a href="/items/{{ line.item.id }}">{{ line.item.name }}</a></td>
         <td class="text-end">{{ line.quantity|qty }}</td>
         {% if show_receipt_cols %}
         <td class="text-end">{{ line.received_quantity|qty }}</td>
@@ -213,7 +213,7 @@
     <thead><tr><th>Received On</th><th>Item</th><th class="text-end">Qty</th></tr></thead>
     <tbody>
     {% for r in receipts %}
-      <tr><td>{{ r.transaction_date|dt('%d-%b-%Y %H:%M') }}</td><td>{{ r.item.name }}</td><td class="text-end">{{ r.quantity|qty }}</td></tr>
+      <tr><td>{{ r.transaction_date|dt('%d-%b-%Y %H:%M') }}</td><td><a href="/items/{{ r.item.id }}">{{ r.item.name }}</a></td><td class="text-end">{{ r.quantity|qty }}</td></tr>
     {% endfor %}
     </tbody>
   </table>
