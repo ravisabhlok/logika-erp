@@ -79,10 +79,7 @@
         <button class="btn btn-outline-danger btn-sm">Cancel</button>
       </form>
       {% elif order.status == 'confirmed' %}
-      <form method="post" action="/sales/{{ order.id }}/status" class="d-inline" onsubmit="return confirm('This will deduct stock for all items. Continue?');">
-        <input type="hidden" name="new_status" value="delivered">
-        <button class="btn btn-success btn-sm">Mark Delivered (deducts stock)</button>
-      </form>
+      <div class="small text-muted mb-2">Stock goes out when an invoice is issued against this order (see Invoices below); the order becomes Delivered automatically once every line is invoiced.</div>
       <form method="post" action="/sales/{{ order.id }}/status" class="d-inline">
         <input type="hidden" name="new_status" value="cancelled">
         <button class="btn btn-outline-danger btn-sm">Cancel</button>

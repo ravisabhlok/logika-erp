@@ -13,7 +13,7 @@ from xhtml2pdf import pisa
 from app.database import get_db
 from app.auth import require_login, require_module_permission, get_user_module_permissions
 from app.formatting import format_qty, format_inr, format_dt, FREIGHT_GST_PERCENT, parse_freight as _parse_freight, parse_round_off as _parse_round_off, order_totals
-from app.models import SalesOrder, SalesOrderItem, SalesOrderPaymentTerm, Customer, Item, StockTransaction, User, Company
+from app.models import SalesOrder, SalesOrderItem, SalesOrderPaymentTerm, Customer, Item, Invoice, User, Company
 from app.audit import diff_fields, log_field_changes, log_action
 from app.confidential import guard_doc, visible, visible_docs, can_see_confidential, CONFIDENTIAL_CLAUSE
 
@@ -459,8 +459,9 @@ def edit_sales_form(order_id: int, request: Request, db: Session = Depends(get_d
         .get(order_id)
     )
     # Draft, confirmed, and cancelled orders are editable — stock only
-    # deducts once an order is marked 'delivered' (see update_sales_status),
-    # so editing anything up to that point (including reducing a line's
+    # deducts when an Invoice is issued against the order (invoices.py:
+    # issue_invoice, which flips the order to 'delivered' once fully
+    # invoiced), so editing anything up to that point (including reducing a line's
     # quantity when a customer only picks up part of what they ordered) can
     # never desync the stock ledger from what's actually on the order.
     # Delivered is where that stops being true: line items would no longer
@@ -639,38 +640,30 @@ def update_sales_status(
     db: Session = Depends(get_db),
     user: User = Depends(require_module_permission("sales", "edit")),
 ):
+    """Manual status changes: draft -> confirmed, and draft/confirmed ->
+    cancelled. There is deliberately no manual 'delivered' — stock only goes
+    out by issuing an Invoice against the order (invoices.py:issue_invoice),
+    which also flips the order to 'delivered' once every line is invoiced."""
     order = db.query(SalesOrder).options(joinedload(SalesOrder.items)).get(order_id)
     old_status = order.status
 
-    if new_status == "delivered" and order.status != "delivered":
-        # Validate stock for every line before touching anything — same
-        # guard as production.py's complete_production_order, so a
-        # delivery can never push an item's stock negative.
-        shortages = []
-        for line in order.items:
-            item = db.query(Item).get(line.item_id)
-            if not item.track_inventory:
-                continue
-            available = float(item.current_stock or 0)
-            if available < line.quantity:
-                shortages.append(f"{item.name}: need {line.quantity:g}, have {available:g}")
-        if shortages:
+    allowed = {"draft": ("confirmed", "cancelled"), "confirmed": ("cancelled",)}
+    if new_status not in allowed.get(order.status, ()):
+        msg = ("Orders are marked delivered by issuing an invoice against them"
+               if new_status == "delivered" else f"Can't change status from {order.status} to {new_status}")
+        return RedirectResponse(url=f"/sales/{order_id}?error={msg}", status_code=303)
+
+    if new_status == "cancelled":
+        open_invoices = (
+            db.query(Invoice)
+            .filter(Invoice.sales_order_id == order.id, Invoice.status != "cancelled")
+            .count()
+        )
+        if open_invoices:
             return RedirectResponse(
-                url=f"/sales/{order_id}?error=Not enough stock to deliver: " + "; ".join(shortages),
+                url=f"/sales/{order_id}?error=Cancel this order's invoices first ({open_invoices} not cancelled)",
                 status_code=303,
             )
-
-        # Deduct stock and log a stock-out transaction for each line item.
-        for line in order.items:
-            item = db.query(Item).get(line.item_id)
-            if not item.track_inventory:
-                continue
-            item.current_stock = (item.current_stock or 0) - line.quantity
-            db.add(StockTransaction(
-                item_id=item.id, transaction_type="OUT", quantity=line.quantity,
-                reference_type="sales_order", reference_id=order.id,
-                notes=f"Delivered against {order.order_no}",
-            ))
 
     order.status = new_status
     if new_status != old_status:
