@@ -13,7 +13,7 @@ from xhtml2pdf import pisa
 from app.database import get_db
 from app.auth import require_login, require_module_permission, get_user_module_permissions
 from app.formatting import format_qty, format_inr, format_dt, FREIGHT_GST_PERCENT, parse_freight as _parse_freight, parse_round_off as _parse_round_off, order_totals
-from app.models import SalesOrder, SalesOrderItem, SalesOrderPaymentTerm, Customer, Item, Invoice, User, Company
+from app.models import SalesOrder, SalesOrderItem, SalesOrderPaymentTerm, Customer, Item, Invoice, InvoiceItem, ItemSerial, User, Company
 from app.audit import diff_fields, log_field_changes, log_action
 from app.confidential import guard_doc, visible, visible_docs, can_see_confidential, CONFIDENTIAL_CLAUSE
 
@@ -390,10 +390,55 @@ def view_sales_order(order_id: int, request: Request, db: Session = Depends(get_
     # cycle (sales.py -> invoices.py -> back to sales.py isn't needed
     # either way, but this keeps each router's own template concerns local).
     perms_invoices = get_user_module_permissions(user, db, "invoices")
+    stock_check = order_stock_check(db, order)
     return templates.TemplateResponse(
         "sales/detail.html",
-        {"request": request, "user": user, "order": order, "perms": perms, "perms_invoices": perms_invoices},
+        {"request": request, "user": user, "order": order, "perms": perms, "perms_invoices": perms_invoices,
+         "stock_check": stock_check, "short_line_ids": [i for i, s in stock_check.items() if s["short"] > 0]},
     )
+
+
+def order_stock_check(db: Session, order: SalesOrder) -> dict:
+    """Per-line "can this still ship?" for an open (draft/confirmed) order:
+    {line_id: {to_ship, stock, serials, available, short}}. `to_ship` is the
+    qty not yet on an *issued* invoice (issuing is what deducts stock; a
+    draft invoice hasn't yet). For a has_serial item only units with an
+    unshipped serial on record can be invoiced, so `available` is the lower
+    of stock and that serial count. Lines for non-stock items are left out.
+    Per-order only — the same stock may be wanted by other open orders too;
+    the company-wide netting is /purchase/requirements."""
+    if order.status not in ("draft", "confirmed"):
+        return {}
+    issued = dict(
+        db.query(InvoiceItem.sales_order_item_id, func.coalesce(func.sum(InvoiceItem.quantity), 0))
+        .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+        .filter(Invoice.sales_order_id == order.id, Invoice.status == "issued")
+        .group_by(InvoiceItem.sales_order_item_id)
+        .all()
+    )
+    result = {}
+    for line in order.items:
+        item = line.item
+        if not item.track_inventory:
+            continue
+        to_ship = float(line.quantity) - float(issued.get(line.id, 0))
+        if to_ship <= 0:
+            continue
+        stock = float(item.current_stock or 0)
+        serials = None
+        available = stock
+        if item.has_serial:
+            serials = (
+                db.query(func.count(ItemSerial.id))
+                .filter(ItemSerial.item_id == item.id, ItemSerial.invoice_item_id.is_(None))
+                .scalar()
+            )
+            available = min(stock, float(serials))
+        result[line.id] = {
+            "to_ship": to_ship, "stock": stock, "serials": serials, "available": available,
+            "short": max(0.0, to_ship - available),
+        }
+    return result
 
 
 @router.get("/{order_id}/pdf")
