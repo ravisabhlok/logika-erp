@@ -10,6 +10,7 @@ from app.auth import require_module_permission, get_user_module_permissions
 from app.formatting import format_qty, format_dt
 from app.models import ProductionOrder, ProductionOrderComponent, Item, StockTransaction, ItemSerial, User
 from app.confidential import guard_doc, visible, visible_docs
+from app.audit import log_action
 
 router = APIRouter(prefix="/production", tags=["production"], dependencies=[Depends(guard_doc(ProductionOrder, "order_id")), Depends(guard_doc(Item, "item_id"))])
 templates = Jinja2Templates(directory="app/templates")
@@ -228,6 +229,99 @@ async def complete_production_order(order_id: int, request: Request, db: Session
     order.status = "completed"
     db.commit()
     return RedirectResponse(url=f"/production/{order_id}?success=Order completed — stock updated", status_code=303)
+
+
+def _load_for_serials(db: Session, order_id: int):
+    return (
+        db.query(ProductionOrder)
+        .options(joinedload(ProductionOrder.item), joinedload(ProductionOrder.serials))
+        .get(order_id)
+    )
+
+
+def _serials_editable(order) -> str | None:
+    """Reason the serial screen can't be used for this order, or None."""
+    if not order:
+        return "Production order not found"
+    if order.status != "completed":
+        return "Serial numbers can only be assigned to a completed order"
+    if not order.item.has_serial:
+        return "This item is not serialized — mark it 'Has serial' on the item first"
+    return None
+
+
+@router.get("/{order_id}/serials")
+def edit_serials_form(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("production", "edit"))):
+    """Assign / correct serial numbers on an already-completed build — for a
+    unit built before its item was marked has_serial (so completion never
+    asked), or a typo made at completion. Only unshipped serials are
+    editable; one already consumed by an issued invoice stays fixed."""
+    order = _load_for_serials(db, order_id)
+    reason = _serials_editable(order)
+    if reason:
+        return RedirectResponse(url=f"/production/{order_id}?error={reason}", status_code=303)
+    shipped = [s for s in order.serials if s.invoice_item_id is not None]
+    editable = [s.serial_number for s in order.serials if s.invoice_item_id is None]
+    return templates.TemplateResponse(
+        "production/serials.html",
+        {"request": request, "user": user, "order": order, "shipped": shipped,
+         "needed": float(order.quantity) - len(shipped), "error": None, "submitted": "\n".join(editable)},
+    )
+
+
+@router.post("/{order_id}/serials")
+async def save_serials(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("production", "edit"))):
+    order = _load_for_serials(db, order_id)
+    reason = _serials_editable(order)
+    if reason:
+        return RedirectResponse(url=f"/production/{order_id}?error={reason}", status_code=303)
+
+    shipped = [s for s in order.serials if s.invoice_item_id is not None]
+    unshipped_rows = {s.serial_number: s for s in order.serials if s.invoice_item_id is None}
+    needed = float(order.quantity) - len(shipped)
+
+    form = await request.form()
+    raw = form.get("serials", "")
+    serials = _split_serials(raw)
+
+    error = None
+    if len(serials) != needed:
+        error = f"Expected {needed:g} serial number(s), got {len(serials)}."
+    elif len(set(serials)) != len(serials):
+        error = "Duplicate serial numbers entered."
+    else:
+        # Clash with any serial of this item recorded anywhere else (another
+        # build, a purchase receipt, or this order's already-shipped ones).
+        others = {
+            s for (s,) in db.query(ItemSerial.serial_number)
+            .filter(ItemSerial.item_id == order.item_id)
+            .all()
+        } - set(unshipped_rows)
+        clashes = others.intersection(serials)
+        if clashes:
+            error = f"Already recorded for this item: {', '.join(sorted(clashes))}"
+    if error:
+        return templates.TemplateResponse(
+            "production/serials.html",
+            {"request": request, "user": user, "order": order, "shipped": shipped,
+             "needed": needed, "error": error, "submitted": raw},
+            status_code=400,
+        )
+
+    before = sorted(unshipped_rows)
+    for number, row in unshipped_rows.items():
+        if number not in serials:
+            db.delete(row)
+    db.flush()
+    for number in serials:
+        if number not in unshipped_rows:
+            db.add(ItemSerial(item_id=order.item_id, serial_number=number, production_order_id=order.id))
+    log_action(
+        db, user, "production_order", order.id, order.order_no, "serials",
+        summary=f"Serials {', '.join(before) or '(none)'} -> {', '.join(serials)}",
+    )
+    db.commit()
+    return RedirectResponse(url=f"/production/{order_id}?success=Serial numbers saved", status_code=303)
 
 
 @router.post("/{order_id}/cancel")

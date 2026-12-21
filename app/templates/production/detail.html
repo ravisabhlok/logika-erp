@@ -35,6 +35,12 @@
       <form method="post" action="/production/{{ order.id }}/cancel" class="d-inline">
         <button class="btn btn-outline-danger btn-sm">Cancel</button>
       </form>
+      {% elif order.status == 'completed' and order.item.has_serial and perms.edit %}
+      {% set missing = order.quantity - (order.serials|length) %}
+      <a href="/production/{{ order.id }}/serials" class="btn btn-{{ 'warning' if missing > 0 else 'outline-secondary' }} btn-sm">
+        {{ "Assign Serial Numbers" if missing > 0 else "Edit Serial Numbers" }}
+      </a>
+      {% if missing > 0 %}<span class="text-danger small ms-2">{{ missing|qty }} unit(s) have no serial number — they can't be invoiced until assigned.</span>{% endif %}
       {% else %}
       <span class="text-muted">No further actions.</span>
       {% endif %}
