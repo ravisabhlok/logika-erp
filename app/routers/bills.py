@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.auth import require_module_permission, get_user_module_permissions
-from app.formatting import format_qty, format_inr, format_dt, format_price, parse_round_off
+from app.formatting import format_qty, format_inr, format_dt, format_price, parse_round_off, parse_freight, FREIGHT_GST_PERCENT
 from app.models import (
     Bill, BillItem, BillPayment, PurchaseOrder, PurchaseOrderItem, Vendor,
     Item, ItemSerial, StockTransaction, User,
@@ -413,7 +413,11 @@ async def create_bill(
             bill.items.append(bill_item)
         bill.stock_updated = True
 
+    freight = parse_freight(form.get("freight_amount"))
+    taxable_total += freight
+    gst_total += freight * FREIGHT_GST_PERCENT / 100
     round_off = parse_round_off(form.get("round_off_amount"))
+    bill.freight_amount = freight
     bill.taxable_amount = round(taxable_total, 2)
     bill.gst_amount = round(gst_total, 2)
     bill.round_off_amount = round_off
@@ -484,6 +488,7 @@ async def _rerender_new_form(request, db, user, order, errors, form):
         "bill_date": form.get("bill_date", ""),
         "due_date": form.get("due_date", ""),
         "notes": form.get("notes", ""),
+        "freight_amount": form.get("freight_amount", ""),
         "round_off_amount": form.get("round_off_amount", ""),
         "lines": [],
     }
@@ -534,6 +539,7 @@ def _render_edit(request, user, bill, form_values=None, error=None, status_code=
         "bill_date": bill.bill_date.strftime("%Y-%m-%d"),
         "due_date": bill.due_date.strftime("%Y-%m-%d") if bill.due_date else "",
         "notes": bill.notes or "",
+        "freight_amount": float(bill.freight_amount or 0) or "",
         "round_off_amount": float(bill.round_off_amount or 0) or "",
     }
     return templates.TemplateResponse(
@@ -578,8 +584,10 @@ async def edit_bill(bill_id: int, request: Request, db: Session = Depends(get_db
         "bill_date": (form.get("bill_date") or "").strip(),
         "due_date": (form.get("due_date") or "").strip(),
         "notes": form.get("notes", ""),
+        "freight_amount": (form.get("freight_amount") or "").strip(),
         "round_off_amount": (form.get("round_off_amount") or "").strip(),
     }
+    new_freight = parse_freight(values["freight_amount"])
     new_round = parse_round_off(values["round_off_amount"])
     if not values["vendor_bill_no"]:
         return _render_edit(request, user, bill, values, "Enter the vendor's bill number.", 400)
@@ -632,8 +640,9 @@ async def edit_bill(bill_id: int, request: Request, db: Session = Depends(get_db
             bad = "A bill needs at least one line. Cancel the bill instead if it was recorded by mistake."
         if not bad:
             line_amt = {bi.id: (round(parsed[bi.id][0] * parsed[bi.id][1], 2) if bi.id in parsed else float(bi.total)) for bi in keep}
-            taxable = sum(line_amt.values())
-            gst = sum(line_amt[bi.id] * float(bi.gst_percentage or 0) / 100 for bi in keep)
+            taxable = sum(line_amt.values()) + new_freight
+            gst = (sum(line_amt[bi.id] * float(bi.gst_percentage or 0) / 100 for bi in keep)
+                   + new_freight * FREIGHT_GST_PERCENT / 100)
             new_total = round(taxable + gst + new_round, 2)
             committed = float(bill.amount_paid or 0) + float(bill_summary(db, bill)["in_progress"])
             if new_total + 0.005 < committed:
@@ -667,12 +676,18 @@ async def edit_bill(bill_id: int, request: Request, db: Session = Depends(get_db
                 line_changes.append(f"{bi.item.name} {float(bi.quantity):g}x{float(bi.unit_price):g} -> {qty:g}x{price:g}")
                 bi.quantity, bi.unit_price, bi.total = qty, price, round(qty * price, 2)
         round_changed = abs(new_round - float(bill.round_off_amount or 0)) > 1e-9
-        if line_changes or round_changed:
+        freight_changed = abs(new_freight - float(bill.freight_amount or 0)) > 1e-9
+        if line_changes or round_changed or freight_changed:
+            bill.freight_amount = new_freight
             bill.round_off_amount = new_round
-            bill.taxable_amount = round(sum(float(bi.total) for bi in bill.items), 2)
-            bill.gst_amount = round(sum(float(bi.total) * float(bi.gst_percentage or 0) / 100 for bi in bill.items), 2)
+            bill.taxable_amount = round(sum(float(bi.total) for bi in bill.items) + new_freight, 2)
+            bill.gst_amount = round(
+                sum(float(bi.total) * float(bi.gst_percentage or 0) / 100 for bi in bill.items)
+                + new_freight * FREIGHT_GST_PERCENT / 100, 2)
             bill.total_amount = round(float(bill.taxable_amount) + float(bill.gst_amount) + new_round, 2)
             recompute_bill_status(bill)
+            if freight_changed:
+                line_changes.append(f"freight {new_freight:,.2f}")
             if round_changed:
                 line_changes.append(f"round off {new_round:+.2f}")
             changes.append("lines: " + ", ".join(line_changes) + f" (total {old_total:,.2f} -> {float(bill.total_amount):,.2f})")

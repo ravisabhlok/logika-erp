@@ -755,6 +755,9 @@ class Bill(Base):
 
     taxable_amount = Column(Numeric(14, 2), default=0)
     gst_amount = Column(Numeric(14, 2), default=0)
+    # Freight billed by the vendor, before GST. Already INCLUDED in
+    # taxable_amount, and its 18% GST (FREIGHT_GST_PERCENT) in gst_amount.
+    freight_amount = Column(Numeric(14, 2), default=0, server_default="0", nullable=False)
     # Manual +/- adjustment so the bill total matches the vendor's printed total
     # (e.g. unit price 36.0656 x 305 m shown as 36.07 on the invoice).
     round_off_amount = Column(Numeric(14, 2), default=0, server_default="0", nullable=False)

@@ -48,7 +48,7 @@
     <div class="card p-3">
       <div class="row text-center">
         <div class="col">
-          <div class="text-muted small">Taxable</div>
+          <div class="text-muted small">Taxable{% if bill.freight_amount %} <span class="text-muted">(incl. freight {{ bill.freight_amount|inr }})</span>{% endif %}</div>
           <div class="fs-5">{{ bill.taxable_amount|inr }}</div>
         </div>
         <div class="col">

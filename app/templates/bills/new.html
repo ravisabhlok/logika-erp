@@ -84,6 +84,12 @@
 
     <div class="row mb-3">
       <div class="col-md-3">
+        <label class="form-label">Freight (before GST)</label>
+        <input type="number" name="freight_amount" id="freightInput" class="form-control" step="0.01" min="0"
+               value="{{ submitted.freight_amount or '' }}" oninput="recalcTotal()">
+        <div class="form-text">18% GST on freight is added automatically.</div>
+      </div>
+      <div class="col-md-3">
         <label class="form-label">Round off (+/-)</label>
         <input type="number" name="round_off_amount" id="roundOffInput" class="form-control" step="0.01"
                placeholder="e.g. -1.35" value="{{ submitted.round_off_amount or '' }}" oninput="recalcTotal()">
@@ -132,6 +138,7 @@ document.getElementById('billForm').addEventListener('keydown', function (e) {
 function recalcTotal() {
   let total = 0;
   document.querySelectorAll('.line-total').forEach(el => total += parseFloat(el.dataset.value) || 0);
+  total += parseFloat((document.getElementById('freightInput') || {}).value) || 0;
   total += parseFloat((document.getElementById('roundOffInput') || {}).value) || 0;
   document.getElementById('billTotal').textContent = formatINR(total);
 }
