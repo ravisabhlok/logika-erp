@@ -49,7 +49,7 @@
       <thead><tr><th>Item</th><th style="width:120px;">Qty</th><th style="width:140px;">Unit Price</th><th style="width:120px;">Line Total</th></tr></thead>
       <tbody>
       {% for line in order.items %}
-        <tr>
+        <tr data-gst="{{ line.item.gst_percentage or 0 }}">
           <td>{{ line.item.name }}
             <div class="text-muted small">Ordered {{ line.quantity|qty }} · Received {{ line.received_quantity|qty }}{% if unbilled is defined and unbilled %} · Not yet billed {{ unbilled.get(line.id, 0)|qty }}{% endif %}</div>
           </td>
@@ -77,26 +77,13 @@
     <button type="button" class="btn btn-outline-secondary btn-sm mb-3" onclick="addRow()">+ Add Line</button>
     {% endif %}
 
+    {% set freight_value = submitted.freight_amount or '' %}{% set round_off_value = submitted.round_off_amount or '' %}
+    {% include "bills/_totals.html" %}
+
     <div class="mb-3">
       <label class="form-label">Notes</label>
       <textarea name="notes" class="form-control" rows="2">{{ submitted.notes or '' }}</textarea>
     </div>
-
-    <div class="row mb-3">
-      <div class="col-md-3">
-        <label class="form-label">Freight (before GST)</label>
-        <input type="number" name="freight_amount" id="freightInput" class="form-control" step="0.01" min="0"
-               value="{{ submitted.freight_amount or '' }}" oninput="recalcTotal()">
-        <div class="form-text">18% GST on freight is added automatically.</div>
-      </div>
-      <div class="col-md-3">
-        <label class="form-label">Round off (+/-)</label>
-        <input type="number" name="round_off_amount" id="roundOffInput" class="form-control" step="0.01"
-               placeholder="e.g. -1.35" value="{{ submitted.round_off_amount or '' }}" oninput="recalcTotal()">
-        <div class="form-text">Adjusts the total to match the vendor's bill.</div>
-      </div>
-    </div>
-    <div class="fw-bold mb-3">Bill Total (before GST): <span id="billTotal">0.00</span></div>
 
     <button type="submit" class="btn btn-dark">Save Bill</button>
     <a href="{{ '/purchase/%d' % order.id if order else '/bills' }}" class="btn btn-link">Cancel</a>
@@ -128,6 +115,7 @@
 {% endblock %}
 
 {% block extra_js %}
+{% include "bills/_totals_js.html" %}
 <script>
 document.getElementById('billForm').addEventListener('keydown', function (e) {
   if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.type !== 'submit') {
@@ -135,29 +123,11 @@ document.getElementById('billForm').addEventListener('keydown', function (e) {
   }
 });
 
-function recalcTotal() {
-  let total = 0;
-  document.querySelectorAll('.line-total').forEach(el => total += parseFloat(el.dataset.value) || 0);
-  total += parseFloat((document.getElementById('freightInput') || {}).value) || 0;
-  total += parseFloat((document.getElementById('roundOffInput') || {}).value) || 0;
-  document.getElementById('billTotal').textContent = formatINR(total);
-}
-
 {% if order %}
-function recalcRow(el) {
-  const row = el.closest('tr');
-  const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
-  const price = parseFloat(row.querySelector('.price-input').value) || 0;
-  const lineTotal = Math.round(qty * price * 100) / 100;
-  const lineTotalEl = row.querySelector('.line-total');
-  lineTotalEl.dataset.value = lineTotal;
-  lineTotalEl.textContent = formatINR(lineTotal);
-  recalcTotal();
-}
 document.querySelectorAll('#lineTable .qty-input').forEach(recalcRow);
 {% else %}
 const items = [
-  {% for i in items %}{ id: {{ i.id }}, name: {{ i.name|tojson }}, price: {{ i.purchase_price|float }}, stock: {{ i.current_stock|float }}, hasSerial: {{ i.has_serial|tojson }} },{% endfor %}
+  {% for i in items %}{ id: {{ i.id }}, name: {{ i.name|tojson }}, price: {{ i.purchase_price|float }}, stock: {{ i.current_stock|float }}, hasSerial: {{ i.has_serial|tojson }}, gst: {{ (i.gst_percentage or 0)|float }} },{% endfor %}
 ];
 const submittedLines = [
   {% for l in submitted.lines %}{ item_id: {{ l.item_id|tojson }}, quantity: {{ l.quantity|tojson }}, unit_price: {{ l.unit_price|tojson }}, serials: {{ l.serials|tojson }} },{% endfor %}
@@ -242,6 +212,7 @@ function setupItemSearch(row, selectedId, myIndex, serials) {
 }
 
 function updateSerialCell(row, item, myIndex, serials) {
+  row.dataset.gst = item ? item.gst : 0;
   const cell = row.querySelector('.serials-cell');
   if (item && item.hasSerial) {
     const err = rowErrors[myIndex];
@@ -249,17 +220,6 @@ function updateSerialCell(row, item, myIndex, serials) {
   } else {
     cell.innerHTML = '<span class="text-muted small">-</span>';
   }
-}
-
-function recalcRow(el) {
-  const row = el.closest('tr');
-  const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
-  const price = parseFloat(row.querySelector('.price-input').value) || 0;
-  const lineTotal = Math.round(qty * price * 100) / 100;
-  const lineTotalEl = row.querySelector('.line-total');
-  lineTotalEl.dataset.value = lineTotal;
-  lineTotalEl.textContent = formatINR(lineTotal);
-  recalcTotal();
 }
 
 if (submittedLines.length) {

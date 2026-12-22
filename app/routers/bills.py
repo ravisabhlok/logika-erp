@@ -545,7 +545,6 @@ def _render_edit(request, user, bill, form_values=None, error=None, status_code=
     return templates.TemplateResponse(
         "bills/edit.html",
         {"request": request, "user": user, "bill": bill, "values": values, "error": error,
-         "lines_editable": True,
          "line_values": line_values or {}},
         status_code=status_code,
     )

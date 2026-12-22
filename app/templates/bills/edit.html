@@ -6,7 +6,7 @@
   <a href="/bills/{{ bill.id }}" class="btn btn-outline-secondary btn-sm">Back</a>
 </div>
 {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
-<div class="card p-3" style="max-width:720px;">
+<div class="card p-3" style="max-width:860px;">
   <form method="post" action="/bills/{{ bill.id }}/edit" enctype="multipart/form-data">
     <div class="row g-3">
       <div class="col-md-6">
@@ -30,37 +30,29 @@
         <input type="file" name="attachment" class="form-control" accept=".jpg,.jpeg,.png,.gif,.webp,.pdf">
         {% if bill.attachment_original_filename %}<div class="form-text">Current: {{ bill.attachment_original_filename }}</div>{% endif %}
       </div>
-      <div class="col-md-6">
-        <label class="form-label">Freight (before GST)</label>
-        <input type="number" name="freight_amount" step="0.01" min="0" class="form-control" value="{{ values.freight_amount }}">
-        <div class="form-text">18% GST on freight is added automatically.</div>
-      </div>
-      <div class="col-md-6">
-        <label class="form-label">Round off (+/-)</label>
-        <input type="number" name="round_off_amount" step="0.01" class="form-control" placeholder="e.g. -1.35" value="{{ values.round_off_amount }}">
-        <div class="form-text">Added to the total so it matches the vendor's bill.</div>
-      </div>
       <div class="col-12">
         <label class="form-label">Notes</label>
         <textarea name="notes" class="form-control" rows="2">{{ values.notes }}</textarea>
       </div>
     </div>
-    {% if lines_editable %}
     <h6 class="mt-4">Lines</h6>
     <table class="table table-sm align-middle">
-      <thead><tr><th>Item</th><th style="width:130px;">Qty</th><th style="width:150px;">Unit price</th><th class="text-end">GST %</th></tr></thead>
+      <thead><tr><th>Item</th><th style="width:130px;">Qty</th><th style="width:150px;">Unit price</th><th class="text-end">GST %</th><th class="text-end" style="width:140px;">Total</th></tr></thead>
       <tbody>
       {% for bi in bill.items %}
         {% set lv = line_values.get(bi.id|string) %}
-        <tr>
+        <tr data-gst="{{ bi.gst_percentage or 0 }}">
           <td>{{ bi.item.name }}<input type="hidden" name="bill_item_id" value="{{ bi.id }}"></td>
-          <td><input type="number" name="quantity" step="any" min="0" class="form-control form-control-sm" value="{{ lv.quantity if lv else bi.quantity|qty }}"></td>
-          <td><input type="number" name="unit_price" step="any" min="0" class="form-control form-control-sm" value="{{ lv.unit_price if lv else ('%.4f'|format(bi.unit_price)).rstrip('0').rstrip('.') }}"></td>
+          <td><input type="number" name="quantity" step="any" min="0" class="form-control form-control-sm qty-input" oninput="recalcRow(this)" value="{{ lv.quantity if lv else bi.quantity|qty }}"></td>
+          <td><input type="number" name="unit_price" step="any" min="0" class="form-control form-control-sm price-input" oninput="recalcRow(this)" value="{{ lv.unit_price if lv else ('%.4f'|format(bi.unit_price)).rstrip('0').rstrip('.') }}"></td>
           <td class="text-end">{{ '%.2f'|format(bi.gst_percentage or 0) }}</td>
+          <td class="text-end"><span class="line-total">0.00</span></td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
+    {% set freight_value = values.freight_amount %}{% set round_off_value = values.round_off_amount %}
+    {% include "bills/_totals.html" %}
     <p class="text-muted small mb-0">
       Set a quantity to 0 to drop a line. The new total can't be less than what is already paid.
       {% if bill.stock_updated %}
@@ -71,31 +63,17 @@
       not changed here.
       {% endif %}
     </p>
-    {% else %}
-    <h6 class="mt-4">Lines</h6>
-    <table class="table table-sm align-middle">
-      <thead><tr><th>Item</th><th class="text-end">Qty</th><th class="text-end">Unit price</th><th class="text-end">GST %</th><th class="text-end">Total</th></tr></thead>
-      <tbody>
-      {% for bi in bill.items %}
-        <tr>
-          <td>{{ bi.item.name }}</td>
-          <td class="text-end">{{ bi.quantity|qty }}</td>
-          <td class="text-end">{{ bi.unit_price|price }}</td>
-          <td class="text-end">{{ '%.2f'|format(bi.gst_percentage or 0) }}</td>
-          <td class="text-end">{{ bi.total|inr }}</td>
-        </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    <p class="text-muted small mt-3 mb-0">
-      This bill added stock directly, so its vendor, items and amounts can't be edited here. To change those,
-      remove any payments, cancel this bill and record a new one.
-    </p>
-    {% endif %}
     <div class="mt-3">
       <button class="btn btn-dark">Save</button>
       <a href="/bills/{{ bill.id }}" class="btn btn-link">Cancel</a>
     </div>
   </form>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{% include "bills/_totals_js.html" %}
+<script>
+document.querySelectorAll('.qty-input').forEach(recalcRow);
+</script>
 {% endblock %}

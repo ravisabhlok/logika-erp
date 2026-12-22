@@ -1,0 +1,31 @@
+{# Live totals for _totals.html — same maths as bills.py create_bill/edit_bill. Each line row carries
+   its GST % in data-gst; .line-total keeps the raw number in data-value. #}
+<script>
+function round2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+function recalcTotal() {
+  const num = id => parseFloat(document.getElementById(id).value) || 0;
+  let subtotal = 0, gst = 0;
+  document.querySelectorAll('.line-total').forEach(el => {
+    const amount = parseFloat(el.dataset.value) || 0;
+    subtotal += amount;
+    gst += amount * (parseFloat(el.closest('tr').dataset.gst) || 0) / 100;
+  });
+  const freight = Math.max(num('freightInput'), 0);
+  gst = round2(gst + freight * 18 / 100);
+  document.getElementById('billSubtotal').textContent = formatINR(subtotal);
+  document.getElementById('billGst').textContent = formatINR(gst);
+  document.getElementById('billTotal').textContent = formatINR(round2(subtotal + freight + gst + num('roundOffInput')));
+}
+
+function recalcRow(el) {
+  const row = el.closest('tr');
+  const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+  const price = parseFloat(row.querySelector('.price-input').value) || 0;
+  const lineTotal = round2(qty * price);
+  const lineTotalEl = row.querySelector('.line-total');
+  lineTotalEl.dataset.value = lineTotal;
+  lineTotalEl.textContent = formatINR(lineTotal);
+  recalcTotal();
+}
+</script>

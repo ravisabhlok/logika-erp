@@ -1,0 +1,19 @@
+{# Subtotal -> freight -> GST -> round off -> bill total, shared by new.html and edit.html.
+   Set `freight_value` and `round_off_value` before including. Filled in live by _totals_js.html. #}
+<div class="row justify-content-end mb-3">
+  <div class="col-md-7 col-lg-6">
+    <table class="table table-sm align-middle mb-0">
+      <tr><td>Subtotal</td><td class="text-end" id="billSubtotal" style="width:170px;">0.00</td></tr>
+      <tr>
+        <td><label for="freightInput">Freight <span class="text-muted small">(before GST)</span></label></td>
+        <td><input type="number" name="freight_amount" id="freightInput" class="form-control form-control-sm text-end" step="0.01" min="0" placeholder="0.00" value="{{ freight_value }}" oninput="recalcTotal()"></td>
+      </tr>
+      <tr><td>GST <span class="text-muted small">(incl. 18% on freight)</span></td><td class="text-end" id="billGst">0.00</td></tr>
+      <tr>
+        <td><label for="roundOffInput">Round off (+/-)</label></td>
+        <td><input type="number" name="round_off_amount" id="roundOffInput" class="form-control form-control-sm text-end" step="0.01" placeholder="e.g. -1.35" value="{{ round_off_value }}" oninput="recalcTotal()"></td>
+      </tr>
+      <tr class="fw-bold fs-5"><td>Bill Total</td><td class="text-end" id="billTotal">0.00</td></tr>
+    </table>
+  </div>
+</div>
