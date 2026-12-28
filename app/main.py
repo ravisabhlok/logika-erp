@@ -7,6 +7,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.config import settings
+from app.backup_status import overdue_since
 from app.auth import NotAuthenticatedException, PermissionDeniedException, get_current_user
 from app.routers import (
     auth_router, dashboard, customers, vendors, items, sales, invoices, purchase, bills, inventory,
@@ -14,6 +15,8 @@ from app.routers import (
 )
 
 app = FastAPI(title="Logika Systems ERP")
+# On app.state because each router has its own Jinja environment; base.html reads it via request.app.
+app.state.backup_overdue_since = overdue_since
 
 app.add_middleware(SessionMiddleware, secret_key=settings.SECRET_KEY)
 

@@ -10,19 +10,19 @@ made by `scripts/backup_db.py` and uploaded to Google Drive with rclone.
 
 ### How the daily backup is set up
 
-Script `/opt/logika-erp/backup_daily.sh`, run by the `erp` user's cron at 2 AM:
+`scripts/backup_daily.sh`, run by the `erp` user's cron at 2 AM. It backs up the database, then
+uploads it and `app/static/uploads` (item photos/PDFs, bill attachments; Drive folder `uploads`).
+Database files are kept 14 days on the server and 60 days on Drive; uploaded files are never
+deleted from Drive.
+
+`/opt/logika-erp/backup_daily.sh` is a symlink to it, so `git pull` updates the job:
 
 ```bash
-#!/bin/bash
-set -e
-cd /opt/logika-erp
-FOLDER=16qIO0_ZJlRKti_Jp9RkD-Iioc4ipBjag
-./venv/bin/python scripts/backup_db.py --gzip --out-dir /opt/logika-erp/backups
-rclone copy /opt/logika-erp/backups gdrive: --drive-root-folder-id $FOLDER --include "*.sql.gz"
-# keep 14 days locally, 60 days on Drive
-find /opt/logika-erp/backups -name "*.sql.gz" -mtime +14 -delete
-rclone delete gdrive: --drive-root-folder-id $FOLDER --min-age 60d --include "*.sql.gz"
+sudo -u erp ln -sf scripts/backup_daily.sh /opt/logika-erp/backup_daily.sh
 ```
+
+After a successful upload it writes `backups/last_success.txt`. If that is over 26 hours old,
+admins see a red warning on every ERP page. (No file at all = no warning, e.g. on a dev PC.)
 
 Cron line (`sudo -u erp crontab -e`):
 
@@ -87,6 +87,12 @@ the `gzip -dc FILE` part above:
 
 ```bash
 sed '/^-- Dump completed/q' FILE.sql.gz | mysql -u root -p logika_erp_test
+```
+
+To restore uploaded photos/PDFs/bills (adds missing files, deletes nothing):
+
+```bash
+sudo -u erp rclone copy gdrive:uploads /opt/logika-erp/app/static/uploads --drive-root-folder-id 16qIO0_ZJlRKti_Jp9RkD-Iioc4ipBjag
 ```
 
 To fetch a backup from Drive onto the server:

@@ -144,6 +144,15 @@
 <div class="auth-shell">
 {% endif %}
     <div class="content-wrap">
+      {% if user and user.role == 'admin' %}
+      {% set backup_since = request.app.state.backup_overdue_since() %}
+      {% if backup_since %}
+      <div class="alert alert-danger" role="alert">
+        <strong>ERP backup is not working.</strong> The last backup reached Google Drive on {{ backup_since }}.
+        See "Check it is working" in BACKUP_RESTORE.md.
+      </div>
+      {% endif %}
+      {% endif %}
       {% if request.query_params.get('error') %}
       <div class="alert alert-danger">{{ request.query_params.get('error') }}</div>
       {% endif %}
