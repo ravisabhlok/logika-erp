@@ -24,6 +24,7 @@ from app.models import (
     PurchaseOrder, PurchaseOrderItem, SalesOrder, Vendor, Item, StockTransaction, ItemSerial, User, Company,
 )
 from app.requirements import OPEN_PO_STATUSES, compute_demand_map, on_order_qty, last_vendor
+from app.purchase_history import item_purchase_history, price_change_percent
 from app.audit import diff_fields, log_field_changes, log_action
 from app.payments_service import queue_po_advance, BADGE as PAY_BADGE, STATUS_TEXT as PAY_STATUS_TEXT, mask
 from app.po_advances import ADVANCE_STATUSES, po_advance_summary, record_advance, advance_remaining
@@ -322,6 +323,9 @@ def pending_deliveries(request: Request, db: Session = Depends(get_db), user: Us
     )
 
 
+HISTORY_STATUSES = ("draft", "pending_approval", "pending_confirmation")
+
+
 @router.get("/{order_id}")
 def view_purchase_order(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("purchase", "view"))):
     order = (
@@ -348,11 +352,21 @@ def view_purchase_order(order_id: int, request: Request, db: Session = Depends(g
     )
     advance_summary = po_advance_summary(db, order)
     advance_rows = [(a, advance_remaining(db, a)) for a in order.advances]
+    # Past vendors/prices, only while the price can still be questioned.
+    purchase_history = []
+    if order.status in HISTORY_STATUSES:
+        past = item_purchase_history(db, {line.item_id for line in order.items}, user, exclude_po_id=order.id)
+        purchase_history = [
+            (line, [{**p, "change": price_change_percent(line.unit_price, order.currency, p)} for p in past[line.item_id]])
+            for line in order.items
+        ]
     return templates.TemplateResponse(
         "purchase/detail.html",
         {"request": request, "user": user, "order": order, "perms": perms, "receipts": receipts,
          "adv": advance_summary, "advance_rows": advance_rows, "advance_statuses": ADVANCE_STATUSES,
          "supplier_date_statuses": SUPPLIER_DATE_STATUSES,
+         "purchase_history": purchase_history,
+         "can_view_bills": get_user_module_permissions(user, db, "bills")["view"],
          "pay_badge": PAY_BADGE, "pay_status_text": PAY_STATUS_TEXT, "mask": mask,
          "today": datetime.utcnow().strftime("%Y-%m-%d")},
     )

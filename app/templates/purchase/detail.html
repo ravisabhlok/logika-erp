@@ -217,6 +217,56 @@
   {% endif %}
 </div>
 
+{% if purchase_history %}
+{% macro change_badge(change) %}
+  {%- if change is none %}<span class="text-muted">-</span>
+  {%- elif change|abs < 0.05 %}<span class="badge bg-secondary">same price</span>
+  {%- elif change > 0 %}<span class="badge bg-danger">now {{ '%.1f'|format(change) }}% higher</span>
+  {%- else %}<span class="badge bg-success">now {{ '%.1f'|format(-change) }}% lower</span>
+  {%- endif -%}
+{% endmacro %}
+{% macro history_rows(rows) %}
+  {% for p in rows %}
+  <tr>
+    <td>{{ p.date.strftime('%d-%b-%Y') if p.date else '-' }}</td>
+    <td>{{ p.vendor.name }}{% if p.vendor.id == order.vendor_id %} <span class="text-muted small">(same vendor)</span>{% endif %}</td>
+    <td>{% if p.status != 'billed' or can_view_bills %}<a href="{{ p.url }}">{{ p.ref }}</a>{% else %}{{ p.ref }}{% endif %}
+      <span class="text-muted small">{{ 'bill, no PO' if p.status == 'billed' else p.status.replace('_', ' ') }}</span></td>
+    <td class="text-end">{{ p.quantity|qty }}</td>
+    <td class="text-end">{{ p.unit_price|price(p.currency) }}</td>
+    <td class="text-end">{{ change_badge(p.change) }}</td>
+  </tr>
+  {% endfor %}
+{% endmacro %}
+<div class="card p-3 mt-3" id="purchaseHistory">
+  <div class="text-muted small mb-2">Purchase History &mdash; where each item was bought before, newest first (unit price before GST)</div>
+  {% for line, rows in purchase_history %}
+  <div class="{{ 'border-top pt-3 mt-3' if not loop.first }}">
+    <div class="mb-1">
+      <strong>{{ line.item.name }}</strong>
+      <span class="ms-2">This PO: {{ line.quantity|qty }} @ {{ line.unit_price|price(order.currency) }}</span>
+    </div>
+    {% if rows %}
+    <div class="table-responsive">
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Date</th><th>Vendor</th><th>Reference</th><th class="text-end">Qty</th><th class="text-end">Unit Price</th><th class="text-end">This PO vs then</th></tr></thead>
+      <tbody>{{ history_rows(rows[:5]) }}</tbody>
+      {% if rows|length > 5 %}
+      <tbody id="olderPurchases{{ line.id }}" style="display:none;">{{ history_rows(rows[5:]) }}</tbody>
+      {% endif %}
+    </table>
+    </div>
+    {% if rows|length > 5 %}
+    <button type="button" class="btn btn-link btn-sm p-0 mt-1" onclick="document.getElementById('olderPurchases{{ line.id }}').style.display='';this.style.display='none';">Show {{ rows|length - 5 }} older</button>
+    {% endif %}
+    {% else %}
+    <div class="text-muted small">No earlier purchase of this item in the ERP.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
 {% if receipts %}
 <div class="card p-3 mt-3">
   <div class="text-muted small mb-2">Receipt History</div>
