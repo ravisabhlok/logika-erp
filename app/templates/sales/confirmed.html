@@ -31,16 +31,18 @@
         <td>{{ o.customer.name }}</td>
         <td class="text-nowrap">{% if r.asked %}{{ r.asked.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">Not given</span>{% endif %}</td>
         <td>
-          {% if r.date %}
-          <span class="text-nowrap {{ 'text-danger fw-semibold' if r.late else '' }}">{{ r.date.strftime('%d-%b-%Y') }}</span>
+          {% set has_details = r.blockers or r.overdue or r.unconfirmed %}
+          {# Closed by default so every order stays one line high. #}
+          {% if has_details %}<details><summary class="text-nowrap" title="Show details">{% else %}<div class="text-nowrap">{% endif %}
+          <span class="{{ 'text-danger fw-semibold' if r.late else '' }}">{{ r.date.strftime('%d-%b-%Y') if r.date else 'No date' }}</span>
           {% if r.ready_now %}<span class="badge bg-success">In stock</span>{% endif %}
-          {% else %}
-          <span class="{{ 'text-danger fw-semibold' if r.late else 'fw-semibold' }}">No date</span>
-          {% endif %}
           {% if r.late %}<span class="badge bg-danger">Late</span>{% endif %}
+          {% if r.overdue %}<span class="badge bg-warning text-dark">PO overdue</span>{% endif %}
+          {% if has_details %}</summary>
           {% for b in r.blockers %}<div class="small text-muted">{{ b }}</div>{% endfor %}
           {% for b in r.overdue %}<div class="small text-danger">PO overdue - {{ b }}</div>{% endfor %}
-          {% if r.unconfirmed %}<div class="small text-muted">Not confirmed by supplier: {{ r.unconfirmed|join(', ') }}</div>{% endif %}
+          {% for b in r.unconfirmed %}<div class="small text-muted">Not confirmed by supplier: {{ b }}</div>{% endfor %}
+          </details>{% else %}</div>{% endif %}
         </td>
         <td>
           {% if perms.edit %}
