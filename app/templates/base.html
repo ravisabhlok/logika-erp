@@ -71,8 +71,11 @@
           <a href="/vendors" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/vendors') else '' }}">
             <i class="bi bi-truck"></i><span>Vendors</span>
           </a>
-          <a href="/purchase" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/purchase') and not request.url.path.startswith('/purchase/requirements') else '' }}">
+          <a href="/purchase" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/purchase') and not request.url.path.startswith('/purchase/requirements') and request.url.path != '/purchase/pending' else '' }}">
             <i class="bi bi-receipt"></i><span>Purchase Orders</span>
+          </a>
+          <a href="/purchase/pending" class="nav-item nav-subitem {{ 'active' if request.url.path == '/purchase/pending' else '' }}">
+            <i class="bi bi-calendar-check"></i><span>Pending Deliveries</span>
           </a>
           <a href="/bills" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/bills') else '' }}">
             <i class="bi bi-receipt-cutoff"></i><span>Bills</span>

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Pending Deliveries{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h4 class="mb-0">Pending Deliveries</h4>
+  <input type="text" id="searchBox" class="form-control form-control-sm" style="width:240px;"
+         placeholder="Search PO, vendor or item..." aria-label="Search PO, vendor or item">
+</div>
+
+<p class="text-muted small">Items still to be received on ordered POs, earliest Required Delivery first.</p>
+
+<div class="card p-3">
+  {% if rows %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th>PO No</th>
+        <th>Vendor Name</th>
+        <th>Item</th>
+        <th class="text-end">Pending Qty</th>
+        <th>Required Delivery</th>
+        <th style="width:170px;">Supplier Confirmed</th>
+        <th style="width:190px;">Status</th>
+      </tr>
+    </thead>
+    <tbody id="pendingBody">
+    {% for r in rows %}
+      {% set line = r.line %}{% set o = line.purchase_order %}
+      <tr data-order-id="{{ o.id }}" data-search="{{ (o.order_no ~ ' ' ~ o.vendor.name ~ ' ' ~ line.item.name)|lower }}">
+        <td class="text-nowrap"><a href="/purchase/{{ o.id }}">{{ o.order_no }}</a></td>
+        <td>{{ o.vendor.name }}</td>
+        <td>{{ line.item.name }}</td>
+        <td class="text-end">{{ line.pending_quantity|qty }}</td>
+        <td class="text-nowrap">{% if line.expected_delivery_date %}{{ line.expected_delivery_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">Not given</span>{% endif %}</td>
+        <td>
+          {% if perms.edit %}
+          <input type="date" class="form-control form-control-sm supplier-date" name="supplier_date_{{ line.id }}"
+                 aria-label="Supplier confirmed date for {{ line.item.name }} on {{ o.order_no }}"
+                 value="{{ line.supplier_confirmed_date.strftime('%Y-%m-%d') if line.supplier_confirmed_date else '' }}">
+          {% elif line.supplier_confirmed_date %}{{ line.supplier_confirmed_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">-</span>{% endif %}
+        </td>
+        <td>
+          <span data-flag="unconfirmed" class="badge bg-secondary {{ '' if r.unconfirmed else 'd-none' }}">Not confirmed</span>
+          <span data-flag="late" class="badge bg-warning text-dark {{ '' if r.late else 'd-none' }}" title="Supplier's date is after our required date">Late</span>
+          <span data-flag="overdue" class="badge bg-danger {{ '' if r.overdue else 'd-none' }}" title="The expected date has passed">Overdue</span>
+          <span class="small save-status" role="status"></span>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="text-muted mb-0">Nothing pending from vendors.</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  const tbody = document.getElementById('pendingBody');
+  if (!tbody) return;
+
+  document.getElementById('searchBox').addEventListener('input', function () {
+    const q = this.value.trim().toLowerCase();
+    tbody.querySelectorAll('tr').forEach(tr => { tr.style.display = tr.dataset.search.includes(q) ? '' : 'none'; });
+  });
+
+  // Each date saves by itself when changed.
+  tbody.addEventListener('change', function (e) {
+    const field = e.target.closest('.supplier-date');
+    if (!field) return;
+    const row = field.closest('tr');
+    const status = row.querySelector('.save-status');
+    const show = (text, cls) => { status.textContent = text; status.className = 'small save-status ' + cls; };
+    const body = new FormData();
+    body.append(field.name, field.value);
+    show('Saving...', 'text-muted');
+    fetch('/purchase/' + row.dataset.orderId + '/supplier-dates', {
+      method: 'POST', headers: { 'X-Requested-With': 'XMLHttpRequest' }, body: body,
+    })
+      .then(r => r.json())
+      .then(data => {
+        field.classList.toggle('is-invalid', !data.ok);
+        show(data.ok ? 'Saved' : 'Not saved: ' + data.error, data.ok ? 'text-success' : 'text-danger');
+        if (data.ok) row.querySelectorAll('[data-flag]').forEach(b => b.classList.toggle('d-none', !data.flags[b.dataset.flag]));
+      })
+      .catch(() => {
+        field.classList.add('is-invalid');
+        show('Not saved. Reload the page and try again.', 'text-danger');
+      });
+  });
+})();
+</script>
+{% endblock %}

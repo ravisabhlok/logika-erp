@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request, Depends, Form
-from fastapi.responses import RedirectResponse, StreamingResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse, Response
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 from openpyxl import Workbook
@@ -23,7 +23,7 @@ from app.formatting import format_qty, format_inr, format_money, format_price, f
 from app.models import (
     PurchaseOrder, PurchaseOrderItem, SalesOrder, Vendor, Item, StockTransaction, ItemSerial, User, Company,
 )
-from app.requirements import compute_demand_map, on_order_qty, last_vendor
+from app.requirements import OPEN_PO_STATUSES, compute_demand_map, on_order_qty, last_vendor
 from app.audit import diff_fields, log_field_changes, log_action
 from app.payments_service import queue_po_advance, BADGE as PAY_BADGE, STATUS_TEXT as PAY_STATUS_TEXT, mask
 from app.po_advances import ADVANCE_STATUSES, po_advance_summary, record_advance, advance_remaining
@@ -290,6 +290,38 @@ async def create_purchase_order(request: Request, db: Session = Depends(get_db),
     return RedirectResponse(url=f"/purchase/{order.id}", status_code=303)
 
 
+def _delivery_flags(line: PurchaseOrderItem) -> dict:
+    """Badges on the Pending Deliveries page. Overdue follows the supplier's
+    date when there is one, else ours, same as app/delivery.py."""
+    required, confirmed = line.expected_delivery_date, line.supplier_confirmed_date
+    due = confirmed or required
+    return {
+        "unconfirmed": confirmed is None,
+        "late": bool(confirmed and required and confirmed > required),
+        "overdue": bool(due and due.date() < (datetime.utcnow() + IST_OFFSET).date()),
+    }
+
+
+@router.get("/pending")
+def pending_deliveries(request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("purchase", "view"))):
+    """One row per PO line still to be received. Registered before /{order_id}
+    so "pending" isn't read as an order id."""
+    orders = (
+        visible_docs(db.query(PurchaseOrder), PurchaseOrder, user, db)
+        .options(joinedload(PurchaseOrder.vendor), joinedload(PurchaseOrder.items).joinedload(PurchaseOrderItem.item))
+        .filter(PurchaseOrder.status.in_(OPEN_PO_STATUSES))
+        .order_by(PurchaseOrder.id)
+        .all()
+    )
+    lines = [line for order in orders for line in order.items if line.pending_quantity > 0]
+    lines.sort(key=lambda l: (l.expected_delivery_date is None, l.expected_delivery_date or datetime.max))
+    return templates.TemplateResponse(
+        "purchase/pending.html",
+        {"request": request, "user": user, "rows": [{"line": l, **_delivery_flags(l)} for l in lines],
+         "perms": get_user_module_permissions(user, db, "purchase")},
+    )
+
+
 @router.get("/{order_id}")
 def view_purchase_order(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("purchase", "view"))):
     order = (
@@ -545,14 +577,23 @@ SUPPLIER_DATE_STATUSES = ("pending_confirmation", "ordered", "partially_received
 
 @router.post("/{order_id}/supplier-dates")
 async def update_supplier_dates(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("purchase", "edit"))):
-    """Save the supplier's confirmed date per line from the PO page. Lines that
-    are fully received have no input there and are left as they are."""
+    """Save the supplier's confirmed date per line. Lines without an input in
+    the request are left as they are. The PO page posts the whole form; the
+    Pending Deliveries page sends one line via fetch() and gets JSON back."""
+    is_ajax = request.headers.get("x-requested-with") == "XMLHttpRequest"
+
+    def fail(msg, url=f"/purchase/{order_id}"):
+        if is_ajax:
+            return JSONResponse({"ok": False, "error": msg}, status_code=400)
+        return RedirectResponse(url=f"{url}?error={quote(msg)}", status_code=303)
+
     order = db.query(PurchaseOrder).options(joinedload(PurchaseOrder.items)).get(order_id)
     if not order:
-        return RedirectResponse(url="/purchase?error=Purchase order not found", status_code=303)
+        return fail("Purchase order not found", "/purchase")
     if order.status not in SUPPLIER_DATE_STATUSES:
-        return RedirectResponse(url=f"/purchase/{order_id}?error=Supplier dates can't be changed at this stage", status_code=303)
+        return fail("Supplier dates can't be changed at this stage")
     form = await request.form()
+    saved = None
     for line in order.items:
         raw = form.get(f"supplier_date_{line.id}")
         if raw is None:
@@ -561,11 +602,17 @@ async def update_supplier_dates(order_id: int, request: Request, db: Session = D
             new_date = _parse_date(raw)
         except ValueError:
             db.rollback()
-            return RedirectResponse(url=f"/purchase/{order_id}?error=Enter a valid supplier date", status_code=303)
+            return fail("Enter a valid supplier date")
         changes = diff_fields(line, {"supplier_confirmed_date": new_date})
         line.supplier_confirmed_date = new_date
         log_field_changes(db, user, "purchase_order", order.id, f"{order.order_no}: {line.item.name}"[:200], changes)
+        saved = line
+    if is_ajax and saved is None:
+        # Editing a PO recreates its lines, so an already-open page can hold an old line id.
+        return fail("this PO was edited, reload the page")
     db.commit()
+    if is_ajax:
+        return JSONResponse({"ok": True, "flags": _delivery_flags(saved)})
     return RedirectResponse(url=f"/purchase/{order_id}?success=Supplier dates saved", status_code=303)
 
 
