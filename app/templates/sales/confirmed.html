@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Confirmed Orders{% endblock %}
+{% block content %}
+<h4 class="mb-3">Confirmed Orders</h4>
+
+<p class="text-muted small">
+  Earliest Delivery Asked first; that order also gets stock and incoming purchases first.
+  Calculated Delivery is the slowest item still to be invoiced, plus {{ assembly_days }} days
+  for assembly and testing when an item has to be built.
+</p>
+
+<div class="card p-3">
+  {% if rows %}
+  <div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead>
+      <tr>
+        <th>Order No</th>
+        <th>Customer Name</th>
+        <th>Delivery Asked</th>
+        <th>Calculated Delivery</th>
+        <th style="width:170px;">Ready for Dispatch Date</th>
+        <th style="min-width:240px;">Comments</th>
+      </tr>
+    </thead>
+    <tbody id="confirmedBody">
+    {% for r in rows %}
+      {% set o = r.order %}
+      <tr data-order-id="{{ o.id }}">
+        <td class="text-nowrap"><a href="/sales/{{ o.id }}">{{ o.order_no }}</a></td>
+        <td>{{ o.customer.name }}</td>
+        <td class="text-nowrap">{% if r.asked %}{{ r.asked.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">Not given</span>{% endif %}</td>
+        <td>
+          {% if r.date %}
+          <span class="text-nowrap {{ 'text-danger fw-semibold' if r.late else '' }}">{{ r.date.strftime('%d-%b-%Y') }}</span>
+          {% if r.ready_now %}<span class="badge bg-success">In stock</span>{% endif %}
+          {% else %}
+          <span class="{{ 'text-danger fw-semibold' if r.late else 'fw-semibold' }}">No date</span>
+          {% endif %}
+          {% if r.late %}<span class="badge bg-danger">Late</span>{% endif %}
+          {% for b in r.blockers %}<div class="small text-muted">{{ b }}</div>{% endfor %}
+          {% for b in r.overdue %}<div class="small text-danger">PO overdue - {{ b }}</div>{% endfor %}
+          {% if r.unconfirmed %}<div class="small text-muted">Not confirmed by supplier: {{ r.unconfirmed|join(', ') }}</div>{% endif %}
+        </td>
+        <td>
+          {% if perms.edit %}
+          <input type="date" class="form-control form-control-sm dispatch-field" name="ready_for_dispatch_date"
+                 aria-label="Ready for dispatch date for {{ o.order_no }}"
+                 value="{{ o.ready_for_dispatch_date.strftime('%Y-%m-%d') if o.ready_for_dispatch_date else '' }}">
+          {% elif o.ready_for_dispatch_date %}{{ o.ready_for_dispatch_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">-</span>{% endif %}
+        </td>
+        <td>
+          {% if perms.edit %}
+          <textarea class="form-control form-control-sm dispatch-field" name="dispatch_comments" rows="1" maxlength="2000"
+                    aria-label="Comments for {{ o.order_no }}">{{ o.dispatch_comments or '' }}</textarea>
+          <div class="small save-status" role="status"></div>
+          {% else %}<span style="white-space:pre-line;">{{ o.dispatch_comments or '-' }}</span>{% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="text-muted mb-0">No confirmed sales orders.</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+// Each field saves by itself when you leave it, sending only that field so two
+// people working on the same order don't overwrite each other's other field.
+(function () {
+  const tbody = document.getElementById('confirmedBody');
+  if (!tbody) return;
+  tbody.addEventListener('change', function (e) {
+    const field = e.target.closest('.dispatch-field');
+    if (!field) return;
+    const row = field.closest('tr');
+    const status = row.querySelector('.save-status');
+    const show = (text, cls) => { status.textContent = text; status.className = 'small save-status ' + cls; };
+    const body = new FormData();
+    body.append(field.name, field.value);
+    show('Saving...', 'text-muted');
+    fetch('/sales/' + row.dataset.orderId + '/dispatch', { method: 'POST', body: body })
+      .then(r => r.json())
+      .then(data => {
+        field.classList.toggle('is-invalid', !data.ok);
+        show(data.ok ? 'Saved' : 'Not saved: ' + data.error, data.ok ? 'text-success' : 'text-danger');
+      })
+      .catch(() => {
+        field.classList.add('is-invalid');
+        show('Not saved. Reload the page and try again.', 'text-danger');
+      });
+  });
+})();
+</script>
+{% endblock %}

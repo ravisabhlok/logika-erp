@@ -158,9 +158,10 @@
   </div>
 </div>
 
+{% set edit_supplier_dates = perms.edit and order.status in supplier_date_statuses %}
 <div class="card p-3">
   <table class="table table-sm mb-0">
-    <thead><tr><th>Item</th><th class="text-end">Qty</th>{% if show_receipt_cols %}<th class="text-end">Received</th><th class="text-end">{{ 'Not Supplied' if order.short_closed_at else 'Pending' }}</th>{% endif %}<th class="text-end">Unit Price</th><th class="text-end">Total</th><th>Delivery Date</th><th>Serial Numbers</th></tr></thead>
+    <thead><tr><th>Item</th><th class="text-end">Qty</th>{% if show_receipt_cols %}<th class="text-end">Received</th><th class="text-end">{{ 'Not Supplied' if order.short_closed_at else 'Pending' }}</th>{% endif %}<th class="text-end">Unit Price</th><th class="text-end">Total</th><th>Required Delivery</th><th>Supplier Confirmed</th><th>Serial Numbers</th></tr></thead>
     <tbody>
     {% for line in order.items %}
       <tr>
@@ -173,6 +174,13 @@
         <td class="text-end">{{ line.unit_price|price(order.currency) }}</td>
         <td class="text-end">{{ line.total|money(order.currency) }}</td>
         <td>{% if line.expected_delivery_date %}{{ line.expected_delivery_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">-</span>{% endif %}</td>
+        <td>
+          {% if edit_supplier_dates and line.pending_quantity > 0 %}
+          <input type="date" form="supplierDatesForm" name="supplier_date_{{ line.id }}" class="form-control form-control-sm" style="width:145px;"
+                 aria-label="Supplier confirmed date for {{ line.item.name }}"
+                 value="{{ line.supplier_confirmed_date.strftime('%Y-%m-%d') if line.supplier_confirmed_date else '' }}">
+          {% elif line.supplier_confirmed_date %}{{ line.supplier_confirmed_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">-</span>{% endif %}
+        </td>
         <td>
           {% if line.item.has_serial %}
             {% if line.serials %}
@@ -191,19 +199,24 @@
     {% endfor %}
     </tbody>
     <tfoot>
-      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Subtotal</th><th class="text-end">{{ (order.total_amount - (order.freight_amount or 0) - (order.round_off_amount or 0))|money(order.currency) }}</th><th></th><th></th></tr>
+      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Subtotal</th><th class="text-end">{{ (order.total_amount - (order.freight_amount or 0) - (order.round_off_amount or 0))|money(order.currency) }}</th><th></th><th></th><th></th></tr>
       {% if order.freight_amount %}
-      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Freight</th><th class="text-end">{{ order.freight_amount|money(order.currency) }}</th><th></th><th></th></tr>
+      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Freight</th><th class="text-end">{{ order.freight_amount|money(order.currency) }}</th><th></th><th></th><th></th></tr>
       {% endif %}
       {% if order.currency == 'INR' %}
-      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">GST</th><th class="text-end">{{ (order.gst_amount or 0)|money(order.currency) }}</th><th></th><th></th></tr>
+      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">GST</th><th class="text-end">{{ (order.gst_amount or 0)|money(order.currency) }}</th><th></th><th></th><th></th></tr>
       {% endif %}
       {% if order.round_off_amount %}
-      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Round off</th><th class="text-end">{{ order.round_off_amount|money(order.currency) }}</th><th></th><th></th></tr>
+      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Round off</th><th class="text-end">{{ order.round_off_amount|money(order.currency) }}</th><th></th><th></th><th></th></tr>
       {% endif %}
-      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Order Total{% if order.currency == 'INR' %} (incl. GST){% endif %}</th><th class="text-end">{{ (order.total_amount + (order.gst_amount or 0))|money(order.currency) }}</th><th></th><th></th></tr>
+      <tr><th colspan="{{ 5 if show_receipt_cols else 3 }}" class="text-end">Order Total{% if order.currency == 'INR' %} (incl. GST){% endif %}</th><th class="text-end">{{ (order.total_amount + (order.gst_amount or 0))|money(order.currency) }}</th><th></th><th></th><th></th></tr>
     </tfoot>
   </table>
+  {% if edit_supplier_dates %}
+  <form method="post" action="/purchase/{{ order.id }}/supplier-dates" id="supplierDatesForm" class="text-end mt-2">
+    <button class="btn btn-outline-dark btn-sm">Save Supplier Dates</button>
+  </form>
+  {% endif %}
 </div>
 
 {% if receipts %}

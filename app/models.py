@@ -322,7 +322,12 @@ class SalesOrder(Base):
     # formal customer PO behind it.
     customer_po_no = Column(String(80), nullable=True)
     customer_po_date = Column(DateTime, nullable=True)
+    # Shown as "Delivery Asked": the date the customer wants the goods.
     expected_shipment_date = Column(DateTime, nullable=True)
+    # Typed in by the team on the Confirmed Orders page (/sales/confirmed), not
+    # on the order form. Date-only, same convention as the dates above.
+    ready_for_dispatch_date = Column(DateTime, nullable=True)
+    dispatch_comments = Column(Text, nullable=True)
     # Bill To / Ship To — plain text snapshots (see CustomerAddress's
     # docstring for why this isn't a FK to a saved address row), pre-filled
     # in the UI from a CustomerAddress pick but always freely editable.
@@ -685,7 +690,11 @@ class PurchaseOrderItem(Base):
     # datetime — same convention as SalesOrder.expected_shipment_date, so it
     # displays with a plain .strftime() in templates, never the IST-shifting
     # `dt` filter (see format_dt's docstring for why).
+    # Shown as "Required Delivery": the date *we* need it by.
     expected_delivery_date = Column(DateTime, nullable=True)
+    # The date the supplier says they can supply. Usually learnt after the PO
+    # is ordered, so it is also editable on the PO page (update_supplier_dates).
+    supplier_confirmed_date = Column(DateTime, nullable=True)
     # Running total of what has physically arrived against this line across
     # every receipt so far (see purchase.py:receive_purchase_order). Pending
     # = quantity - received_quantity. Never exceeds quantity — over-receipt

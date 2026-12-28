@@ -15,6 +15,7 @@ from app.auth import require_login, require_module_permission, get_user_module_p
 from app.formatting import format_qty, format_inr, format_dt, FREIGHT_GST_PERCENT, parse_freight as _parse_freight, parse_round_off as _parse_round_off, order_totals
 from app.models import SalesOrder, SalesOrderItem, SalesOrderPaymentTerm, Customer, Item, Invoice, InvoiceItem, ItemSerial, User, Company
 from app.audit import diff_fields, log_field_changes, log_action
+from app.delivery import ASSEMBLY_DAYS, compute_confirmed_deliveries
 from app.confidential import guard_doc, visible, visible_docs, can_see_confidential, CONFIDENTIAL_CLAUSE
 
 router = APIRouter(prefix="/sales", tags=["sales"], dependencies=[Depends(guard_doc(SalesOrder, "order_id"))])
@@ -368,6 +369,48 @@ def payments_due(request: Request, db: Session = Depends(get_db), user: User = D
         "sales/payments_due.html",
         {"request": request, "user": user, "rows": rows, "total_due": total_due, "perms": perms},
     )
+
+
+@router.get("/confirmed")
+def confirmed_orders(request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("sales", "view"))):
+    """Delivery planning for confirmed orders. Registered before /{order_id},
+    same reason as /payments-due above."""
+    hide = not can_see_confidential(user, db)
+    rows = compute_confirmed_deliveries(db, hide_confidential=hide)
+    if hide:
+        hidden = {i for (i,) in db.query(SalesOrder.id).filter(CONFIDENTIAL_CLAUSE[SalesOrder]())}
+        rows = [r for r in rows if r["order"].id not in hidden]
+    return templates.TemplateResponse(
+        "sales/confirmed.html",
+        {"request": request, "user": user, "rows": rows, "assembly_days": ASSEMBLY_DAYS,
+         "perms": get_user_module_permissions(user, db, "sales")},
+    )
+
+
+@router.post("/{order_id}/dispatch")
+async def update_dispatch(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("sales", "edit"))):
+    """Inline save from the Confirmed Orders page. Only the fields present in
+    the request are touched."""
+    order = db.query(SalesOrder).get(order_id)
+    if not order:
+        return JSONResponse({"ok": False, "error": "order not found"}, status_code=404)
+    if order.status != "confirmed":
+        return JSONResponse({"ok": False, "error": f"order is now {order.status}"}, status_code=409)
+    form = await request.form()
+    updates = {}
+    if "ready_for_dispatch_date" in form:
+        try:
+            updates["ready_for_dispatch_date"] = _parse_date(form["ready_for_dispatch_date"])
+        except ValueError:
+            return JSONResponse({"ok": False, "error": "invalid date"}, status_code=400)
+    if "dispatch_comments" in form:
+        updates["dispatch_comments"] = form["dispatch_comments"].strip()[:2000] or None
+    changes = diff_fields(order, updates)
+    for field, value in updates.items():
+        setattr(order, field, value)
+    log_field_changes(db, user, "sales_order", order.id, order.order_no, changes)
+    db.commit()
+    return JSONResponse({"ok": True})
 
 
 @router.get("/{order_id}")

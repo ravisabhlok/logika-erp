@@ -48,8 +48,11 @@
           <a href="/customers" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/customers') else '' }}">
             <i class="bi bi-people"></i><span>Customers</span>
           </a>
-          <a href="/sales" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/sales') and not request.url.path.startswith('/sales/payments-due') else '' }}">
+          <a href="/sales" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/sales') and not request.url.path.startswith('/sales/payments-due') and request.url.path != '/sales/confirmed' else '' }}">
             <i class="bi bi-cart-check"></i><span>Sales Orders</span>
+          </a>
+          <a href="/sales/confirmed" class="nav-item nav-subitem {{ 'active' if request.url.path == '/sales/confirmed' else '' }}">
+            <i class="bi bi-calendar-check"></i><span>Confirmed Orders</span>
           </a>
           <a href="/sales/payments-due" class="nav-item nav-subitem {{ 'active' if request.url.path.startswith('/sales/payments-due') else '' }}">
             <i class="bi bi-cash-coin"></i><span>Payments Due</span>

@@ -231,6 +231,7 @@ async def create_purchase_order(request: Request, db: Session = Depends(get_db),
     quantities = form.getlist("quantity")
     prices = form.getlist("unit_price")
     delivery_dates = form.getlist("delivery_date")
+    supplier_dates = form.getlist("supplier_date")
     currency = (form.get("currency") or "INR").strip().upper()[:3] or "INR"
     try:
         exchange_rate = float(form.get("exchange_rate") or 1)
@@ -255,10 +256,10 @@ async def create_purchase_order(request: Request, db: Session = Depends(get_db),
     gst_total = 0
     # zip's shortest-iterable behavior is fine here even though
     # delivery_date is a newer field than item_id/quantity/unit_price:
-    # form.html always submits all four inputs for every line row (a blank
+    # form.html always submits all five inputs for every line row (a blank
     # date input still posts an empty string), so the lists are always the
     # same length in practice.
-    for item_id_str, qty_str, price_str, delivery_date_str in zip(item_ids, quantities, prices, delivery_dates):
+    for item_id_str, qty_str, price_str, delivery_date_str, supplier_date_str in zip(item_ids, quantities, prices, delivery_dates, supplier_dates):
         if not item_id_str or not qty_str:
             continue
         qty = float(qty_str)
@@ -272,6 +273,7 @@ async def create_purchase_order(request: Request, db: Session = Depends(get_db),
         order.items.append(PurchaseOrderItem(
             item_id=item.id, quantity=qty, unit_price=price, total=line_total,
             expected_delivery_date=_parse_date(delivery_date_str),
+            supplier_confirmed_date=_parse_date(supplier_date_str),
         ))
 
     freight = _parse_freight(form.get("freight_amount"))
@@ -318,6 +320,7 @@ def view_purchase_order(order_id: int, request: Request, db: Session = Depends(g
         "purchase/detail.html",
         {"request": request, "user": user, "order": order, "perms": perms, "receipts": receipts,
          "adv": advance_summary, "advance_rows": advance_rows, "advance_statuses": ADVANCE_STATUSES,
+         "supplier_date_statuses": SUPPLIER_DATE_STATUSES,
          "pay_badge": PAY_BADGE, "pay_status_text": PAY_STATUS_TEXT, "mask": mask,
          "today": datetime.utcnow().strftime("%Y-%m-%d")},
     )
@@ -432,6 +435,7 @@ def edit_purchase_form(order_id: int, request: Request, db: Session = Depends(ge
             {
                 "item_id": line.item_id, "quantity": float(line.quantity), "unit_price": float(line.unit_price),
                 "delivery_date": line.expected_delivery_date.strftime("%Y-%m-%d") if line.expected_delivery_date else "",
+                "supplier_date": line.supplier_confirmed_date.strftime("%Y-%m-%d") if line.supplier_confirmed_date else "",
             }
             for line in order.items
         ],
@@ -465,6 +469,7 @@ async def update_purchase_order(order_id: int, request: Request, db: Session = D
     quantities = form.getlist("quantity")
     prices = form.getlist("unit_price")
     delivery_dates = form.getlist("delivery_date")
+    supplier_dates = form.getlist("supplier_date")
     currency = (form.get("currency") or "INR").strip().upper()[:3] or "INR"
     try:
         exchange_rate = float(form.get("exchange_rate") or 1)
@@ -492,7 +497,7 @@ async def update_purchase_order(order_id: int, request: Request, db: Session = D
 
     total = 0
     gst_total = 0
-    for item_id_str, qty_str, price_str, delivery_date_str in zip(item_ids, quantities, prices, delivery_dates):
+    for item_id_str, qty_str, price_str, delivery_date_str, supplier_date_str in zip(item_ids, quantities, prices, delivery_dates, supplier_dates):
         if not item_id_str or not qty_str:
             continue
         qty = float(qty_str)
@@ -506,6 +511,7 @@ async def update_purchase_order(order_id: int, request: Request, db: Session = D
         order.items.append(PurchaseOrderItem(
             item_id=item.id, quantity=qty, unit_price=price, total=line_total,
             expected_delivery_date=_parse_date(delivery_date_str),
+            supplier_confirmed_date=_parse_date(supplier_date_str),
         ))
 
     freight = _parse_freight(form.get("freight_amount"))
@@ -530,6 +536,37 @@ async def update_purchase_order(order_id: int, request: Request, db: Session = D
     db.commit()
     success_msg = "Purchase order updated" + (" and moved back to draft" if was_cancelled else "")
     return RedirectResponse(url=f"/purchase/{order_id}?success={success_msg}", status_code=303)
+
+
+# Supplier dates change after the PO is placed, including while the balance of
+# a part shipment is pending, when the rest of the PO can't be edited.
+SUPPLIER_DATE_STATUSES = ("pending_confirmation", "ordered", "partially_received")
+
+
+@router.post("/{order_id}/supplier-dates")
+async def update_supplier_dates(order_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(require_module_permission("purchase", "edit"))):
+    """Save the supplier's confirmed date per line from the PO page. Lines that
+    are fully received have no input there and are left as they are."""
+    order = db.query(PurchaseOrder).options(joinedload(PurchaseOrder.items)).get(order_id)
+    if not order:
+        return RedirectResponse(url="/purchase?error=Purchase order not found", status_code=303)
+    if order.status not in SUPPLIER_DATE_STATUSES:
+        return RedirectResponse(url=f"/purchase/{order_id}?error=Supplier dates can't be changed at this stage", status_code=303)
+    form = await request.form()
+    for line in order.items:
+        raw = form.get(f"supplier_date_{line.id}")
+        if raw is None:
+            continue
+        try:
+            new_date = _parse_date(raw)
+        except ValueError:
+            db.rollback()
+            return RedirectResponse(url=f"/purchase/{order_id}?error=Enter a valid supplier date", status_code=303)
+        changes = diff_fields(line, {"supplier_confirmed_date": new_date})
+        line.supplier_confirmed_date = new_date
+        log_field_changes(db, user, "purchase_order", order.id, f"{order.order_no}: {line.item.name}"[:200], changes)
+    db.commit()
+    return RedirectResponse(url=f"/purchase/{order_id}?success=Supplier dates saved", status_code=303)
 
 
 @router.post("/{order_id}/status")

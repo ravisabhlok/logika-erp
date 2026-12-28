@@ -122,7 +122,7 @@ flat table with a spacer <td> for the gutter, not nested tables.
       <table class="order-meta">
         <tr><td class="m-label">Order Date :</td><td class="m-value">{{ order.order_date|dt('%d-%m-%Y') }}</td></tr>
         {% if order.expected_shipment_date %}
-        <tr><td class="m-label">Expected Shipment Date :</td><td class="m-value">{{ order.expected_shipment_date.strftime('%d-%m-%Y') }}</td></tr>
+        <tr><td class="m-label">Requested Delivery Date :</td><td class="m-value">{{ order.expected_shipment_date.strftime('%d-%m-%Y') }}</td></tr>
         {% endif %}
         {% if order.customer_po_no %}
         <tr><td class="m-label">Customer PO No :</td><td class="m-value">{{ order.customer_po_no }}</td></tr>
