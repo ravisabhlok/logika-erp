@@ -107,7 +107,6 @@
       {% elif order.status == 'partially_received' %}
         <div class="mb-2"><span class="badge bg-info text-dark">Partially received — balance pending from vendor</span></div>
         {% if perms.edit %}
-        <a href="/purchase/{{ order.id }}/receive" class="btn btn-success btn-sm">Receive Balance</a>
         <button type="button" class="btn btn-outline-warning btn-sm" onclick="document.getElementById('shortCloseBox').style.display='';this.style.display='none';">Short Close</button>
         <form method="post" action="/purchase/{{ order.id }}/short-close" id="shortCloseBox" class="mt-2" style="display:none;"
               onsubmit="return confirm('Short close {{ order.order_no }}? The pending balance will no longer be expected from the vendor.');">
@@ -121,7 +120,6 @@
         {% endif %}
       {% elif order.status == 'ordered' %}
         {% if perms.edit %}
-        <a href="/purchase/{{ order.id }}/receive" class="btn btn-success btn-sm">Receive Order</a>
         <form method="post" action="/purchase/{{ order.id }}/status" class="d-inline">
           <input type="hidden" name="new_status" value="cancelled">
           <button class="btn btn-outline-danger btn-sm">Cancel</button>
@@ -323,9 +321,15 @@
 <div class="card p-3 mt-3">
   <div class="d-flex justify-content-between align-items-center mb-2">
     <div class="text-muted small">Bills</div>
-    {% if order.status in ('partially_received', 'received') and perms.add %}
-    <a href="/bills/new?po_id={{ order.id }}" class="btn btn-outline-dark btn-sm">+ Record Bill</a>
-    {% endif %}
+    <div>
+      {# Goods come in only together with the vendor's bill: the receive screen takes both. #}
+      {% if order.status in ('ordered', 'partially_received') and perms.edit %}
+      <a href="/purchase/{{ order.id }}/receive" class="btn btn-dark btn-sm">+ Vendor Bill (receive goods)</a>
+      {% endif %}
+      {% if order.status in ('partially_received', 'received') and perms.add %}
+      <a href="/bills/new?po_id={{ order.id }}" class="btn btn-outline-dark btn-sm">+ Record Bill{{ ' (goods already received)' if order.status == 'partially_received' }}</a>
+      {% endif %}
+    </div>
   </div>
   {% if order.bills %}
   <table class="table table-sm mb-0">
@@ -344,7 +348,7 @@
   </table>
   {% else %}
   <div class="text-muted small">
-    {% if order.status in ('partially_received', 'received') %}No bill recorded against this order yet.{% else %}A bill can be recorded once this order is received.{% endif %}
+    {% if order.status in ('partially_received', 'received') %}No bill recorded against this order yet.{% else %}{% if order.status == 'ordered' %}Goods are received by entering the vendor's bill.{% else %}A bill can be entered once this order is confirmed.{% endif %}{% endif %}
   </div>
   {% endif %}
 </div>

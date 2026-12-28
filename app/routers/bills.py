@@ -33,6 +33,7 @@ from app.models import (
 from app.audit import log_action
 from app.payments_service import BADGE, STATUS_TEXT, bill_summary, mask, queue_bill
 from app.po_advances import apply_po_advances
+from app.requirements import OPEN_PO_STATUSES
 from app.confidential import guard_doc, visible, visible_docs
 
 router = APIRouter(prefix="/bills", tags=["bills"], dependencies=[Depends(guard_doc(Bill, "bill_id")), Depends(guard_doc(PurchaseOrder, "po_id"))])
@@ -251,21 +252,24 @@ def pick_po_for_bill(
     request: Request,
     db: Session = Depends(get_db), user: User = Depends(require_module_permission("bills", "add")),
 ):
-    """Bills list → "New Bill (against PO)": pick a received / partially
-    received PO, then land on the same /bills/new?po_id= form the PO's own
-    "Record Bill" button uses. POs with nothing left to bill go last."""
+    """Bills list → "New Bill (against PO)". A PO with goods still to come
+    goes to the receive screen (bill + stock together, needs purchase/edit);
+    goods already received but not billed go to /bills/new?po_id=. POs with
+    nothing left to receive or bill go last."""
+    may_receive = get_user_module_permissions(user, db, "purchase")["edit"]
+    statuses = set(BILLABLE_PO_STATUSES) | (set(OPEN_PO_STATUSES) if may_receive else set())
     orders = (
         visible_docs(db.query(PurchaseOrder), PurchaseOrder, user, db)
         .options(joinedload(PurchaseOrder.vendor), joinedload(PurchaseOrder.items), joinedload(PurchaseOrder.bills).joinedload(Bill.items))
-        .filter(PurchaseOrder.status.in_(BILLABLE_PO_STATUSES))
+        .filter(PurchaseOrder.status.in_(statuses))
         .order_by(PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc())
         .all()
     )
     rows = []
     for o in orders:
         unbilled = unbilled_qty_by_po_line(db, o)
-        rows.append({"order": o, "unbilled_qty": sum(unbilled.values()), "bill_count": sum(1 for b in o.bills if b.status != "cancelled")})
-    rows.sort(key=lambda r: r["unbilled_qty"] <= 0)  # stable: keeps date order within each group
+        rows.append({"order": o, "can_receive": may_receive and o.status in OPEN_PO_STATUSES, "unbilled_qty": sum(unbilled.values()), "bill_count": sum(1 for b in o.bills if b.status != "cancelled")})
+    rows.sort(key=lambda r: not r["can_receive"] and r["unbilled_qty"] <= 0)  # stable: keeps date order within each group
     return templates.TemplateResponse("bills/pick_po.html", {"request": request, "user": user, "rows": rows})
 
 

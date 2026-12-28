@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Receive {{ order.order_no }}{% endblock %}
 {% block content %}
-<h4 class="mb-3">Receive {{ order.order_no }}</h4>
+<h4 class="mb-3">Vendor Bill &amp; Goods Receipt — {{ order.zoho_po_no or order.order_no }}</h4>
 <p class="text-muted">Vendor: {{ order.vendor.name }}. Enter the quantity that has actually arrived in this shipment — it can be less than what's pending (a partial receipt). Anything not received now stays pending on the order and can be received later.</p>
 
 {% if errors.get('_general') %}<div class="alert alert-danger">{{ errors['_general'] }}</div>{% endif %}
@@ -86,7 +86,7 @@
       </div>
     </div>
 
-    <button type="submit" class="btn btn-success">Confirm Receipt (adds stock)</button>
+    <button type="submit" class="btn btn-success">Save Bill &amp; Receive Goods (adds stock)</button>
     <button type="button" class="btn btn-outline-secondary btn-sm ms-2" onclick="document.querySelectorAll('.receive-qty').forEach(function(i){i.value=0;});">Set all to 0</button>
     <a href="/purchase/{{ order.id }}" class="btn btn-link">Cancel</a>
   </form>

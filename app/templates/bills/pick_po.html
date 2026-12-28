@@ -5,7 +5,7 @@
   <h4 class="mb-0">New Bill — select Purchase Order</h4>
   <a href="/bills" class="btn btn-outline-secondary btn-sm">Back to Bills</a>
 </div>
-<p class="text-muted">Only received or partially received orders can be billed. Stock was already added when the order was received, so this bill doesn't change stock.</p>
+<p class="text-muted"><strong>Receive with Bill</strong> takes the vendor's bill and adds the goods to stock together. <strong>Record Bill</strong> is only for goods already received, so it doesn't change stock.</p>
 <div class="card p-3">
   <input type="text" id="poSearch" class="form-control form-control-sm mb-3" placeholder="Search PO no or vendor...">
   <table class="table table-hover align-middle mb-0" id="poTable">
@@ -13,17 +13,22 @@
     <tbody>
     {% for r in rows %}
       {% set o = r.order %}
-      <tr class="{{ 'text-muted' if r.unbilled_qty <= 0 else '' }}">
-        <td>{{ o.order_no }}</td>
+      <tr class="{{ 'text-muted' if r.unbilled_qty <= 0 and not r.can_receive else '' }}">
+        <td>{{ o.order_no }}{% if o.zoho_po_no %}<div class="small text-muted">{{ o.zoho_po_no }}</div>{% endif %}</td>
         <td>{{ o.vendor.name }}</td>
         <td>{{ o.order_date.strftime('%d-%b-%Y') if o.order_date else '' }}</td>
-        <td><span class="badge bg-{{ 'success' if o.status == 'received' else 'warning text-dark' }}">{{ o.status.replace('_', ' ') }}</span></td>
+        <td><span class="badge bg-{{ {'received':'success','ordered':'primary'}.get(o.status, 'warning text-dark') }}">{{ o.status.replace('_', ' ') }}</span></td>
         <td class="text-end">{{ r.bill_count }}</td>
-        <td class="text-end">{{ r.unbilled_qty|qty }}{% if r.unbilled_qty <= 0 %} <span class="small">(fully billed)</span>{% endif %}</td>
-        <td class="text-end"><a href="/bills/new?po_id={{ o.id }}" class="btn btn-sm {{ 'btn-dark' if r.unbilled_qty > 0 else 'btn-outline-secondary' }}">Record Bill</a></td>
+        <td class="text-end">{{ r.unbilled_qty|qty }}{% if r.unbilled_qty <= 0 and r.bill_count %} <span class="small">(fully billed)</span>{% endif %}</td>
+        <td class="text-end text-nowrap">
+          {% if r.can_receive %}<a href="/purchase/{{ o.id }}/receive" class="btn btn-sm btn-dark">Receive with Bill</a>{% endif %}
+          {% if o.status == 'received' or r.unbilled_qty > 0 %}
+          <a href="/bills/new?po_id={{ o.id }}" class="btn btn-sm {{ 'btn-outline-dark' if r.unbilled_qty > 0 else 'btn-outline-secondary' }}">Record Bill</a>
+          {% endif %}
+        </td>
       </tr>
     {% else %}
-      <tr><td colspan="7" class="text-muted text-center">No received purchase orders to bill.</td></tr>
+      <tr><td colspan="7" class="text-muted text-center">No purchase orders to receive or bill.</td></tr>
     {% endfor %}
     </tbody>
   </table>
