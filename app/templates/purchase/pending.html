@@ -15,7 +15,7 @@
   <table class="table table-sm align-middle mb-0">
     <thead>
       <tr>
-        <th>PO No</th>
+        <th>Zoho PO No</th>
         <th>Vendor Name</th>
         <th>Item</th>
         <th class="text-end">Pending Qty</th>
@@ -27,8 +27,12 @@
     <tbody id="pendingBody">
     {% for r in rows %}
       {% set line = r.line %}{% set o = line.purchase_order %}
-      <tr data-order-id="{{ o.id }}" data-search="{{ (o.order_no ~ ' ' ~ o.vendor.name ~ ' ' ~ line.item.name)|lower }}">
-        <td class="text-nowrap"><a href="/purchase/{{ o.id }}">{{ o.order_no }}</a></td>
+      <tr data-order-id="{{ o.id }}" data-search="{{ (o.order_no ~ ' ' ~ (o.zoho_po_no or '') ~ ' ' ~ o.vendor.name ~ ' ' ~ line.item.name)|lower }}">
+        <td>
+          {# Older POs may have no Zoho number: fall back to ours so the row still has a link. #}
+          <a href="/purchase/{{ o.id }}" title="{{ o.order_no }}">{{ o.zoho_po_no or o.order_no }}</a>
+          {% if not o.zoho_po_no %}<div class="small text-muted">No Zoho no.</div>{% endif %}
+        </td>
         <td>{{ o.vendor.name }}</td>
         <td>{{ line.item.name }}</td>
         <td class="text-end">{{ line.pending_quantity|qty }}</td>
@@ -36,7 +40,7 @@
         <td>
           {% if perms.edit %}
           <input type="date" class="form-control form-control-sm supplier-date" name="supplier_date_{{ line.id }}"
-                 aria-label="Supplier confirmed date for {{ line.item.name }} on {{ o.order_no }}"
+                 aria-label="Supplier confirmed date for {{ line.item.name }} on {{ o.zoho_po_no or o.order_no }}"
                  value="{{ line.supplier_confirmed_date.strftime('%Y-%m-%d') if line.supplier_confirmed_date else '' }}">
           {% elif line.supplier_confirmed_date %}{{ line.supplier_confirmed_date.strftime('%d-%b-%Y') }}{% else %}<span class="text-muted">-</span>{% endif %}
         </td>
