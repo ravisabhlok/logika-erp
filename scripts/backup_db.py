@@ -32,6 +32,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -84,6 +85,18 @@ def build_filename(gzip_output: bool) -> str:
     return f"{settings.DB_NAME}_{stamp}.{ext}"
 
 
+def is_complete(path: str, gzipped: bool) -> bool:
+    """Read the file back: mysqldump's last line is "-- Dump completed"."""
+    tail = b""
+    try:
+        with (gzip.open if gzipped else open)(path, "rb") as f:
+            while chunk := f.read(1024 * 1024):
+                tail = (tail + chunk)[-200:]
+    except (OSError, EOFError):
+        return False
+    return b"-- Dump completed" in tail
+
+
 def run_backup(out_dir: str, gzip_output: bool, mysqldump_path: str) -> str:
     os.makedirs(out_dir, exist_ok=True)
     dest_path = os.path.join(out_dir, build_filename(gzip_output))
@@ -111,23 +124,32 @@ def run_backup(out_dir: str, gzip_output: bool, mysqldump_path: str) -> str:
     print(f"Backing up '{settings.DB_NAME}' from {settings.DB_HOST}:{settings.DB_PORT} -> {dest_path}")
 
     try:
-        if gzip_output:
-            with gzip.open(dest_path, "wb") as out_file:
-                result = subprocess.run(cmd, stdout=out_file, stderr=subprocess.PIPE, env=env)
-        else:
-            with open(dest_path, "wb") as out_file:
-                result = subprocess.run(cmd, stdout=out_file, stderr=subprocess.PIPE, env=env)
+        # stderr goes to a temp file so a chatty mysqldump can't block on a full pipe.
+        with tempfile.TemporaryFile() as err_file:
+            opener = gzip.open if gzip_output else open
+            with opener(dest_path, "wb") as out_file:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=err_file, env=env)
+                # Copy through Python: handing a gzip file to subprocess as stdout
+                # writes to the raw file underneath, i.e. uncompressed SQL.
+                shutil.copyfileobj(proc.stdout, out_file)
+                returncode = proc.wait()
+            err_file.seek(0)
+            stderr = err_file.read()
     except FileNotFoundError:
         raise SystemExit(f"Could not run '{mysqldump_path}' -- check the path is correct.")
 
-    if result.returncode != 0:
+    if returncode != 0:
         # Don't leave a broken/partial backup file lying around looking valid.
         if os.path.exists(dest_path):
             os.remove(dest_path)
         raise SystemExit(
-            f"mysqldump failed (exit code {result.returncode}):\n"
-            f"{result.stderr.decode(errors='replace')}"
+            f"mysqldump failed (exit code {returncode}):\n"
+            f"{stderr.decode(errors='replace')}"
         )
+
+    if not is_complete(dest_path, gzip_output):
+        os.remove(dest_path)
+        raise SystemExit("Backup file is incomplete or unreadable, so it was removed.")
 
     size_mb = os.path.getsize(dest_path) / (1024 * 1024)
     print(f"Backup complete: {dest_path} ({size_mb:.2f} MB)")

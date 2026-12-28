@@ -51,7 +51,7 @@ sudo -u erp rclone config reconnect gdrive:
 ```
 
 If it keeps expiring weekly, the Google Cloud OAuth consent screen is in
-"Testing" mode: switch it to "In production", or use rclone's built-in client ID.
+"Testing" mode (logins expire after 7 days): switch it to "In production" and then reconnect, or use rclone's built-in client ID.
 
 ### Restore
 
@@ -79,6 +79,14 @@ sudo systemctl start logika-erp
 ```bash
 cd /opt/logika-erp
 sudo -u erp ./venv/bin/alembic upgrade head
+```
+
+**Files up to 28 Dec 2026 (before the compression fix)** are named `.sql.gz` but are really
+plain SQL, so `gzip -dc` says "not in gzip format". The data is complete. Use this in place of
+the `gzip -dc FILE` part above:
+
+```bash
+sed '/^-- Dump completed/q' FILE.sql.gz | mysql -u root -p logika_erp_test
 ```
 
 To fetch a backup from Drive onto the server:
